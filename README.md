@@ -27,6 +27,16 @@ Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum 
 
 For **Practice**, put an authorized video in `.studio/practice.mp4`. You can include a matching soundtrack at `.studio/practice.m4a`. Practice projects use the local files and cannot be published. **Published** shows local records and does not continuously sync with Instagram.
 
+### Stack two views in a vertical Reel
+
+With **Framing → Automatic**, Studio checks each landscape shot for two side-by-side views. It places the narrower view on top, or the left view when both are equal. Other shots keep their usual framing. After rendering, **Inside this cut** reports the count when Studio stacked at least one shot.
+
+Use **Source cuts → Crop** to adjust individual cuts, including older drafts.
+
+- Choose **Auto** to enable detection on a cut with a saved manual crop. Click **Save changes** to render it again.
+- Choose **Left above right** or **Right above left** to force the order when detection misses a split or puts the presenter below the graphics. Leave **Left width (%)** blank to detect the divider, or enter 25–75. For a left panel covering 35% of the source, enter **35** in either order.
+- Choose **Full-height solo** for a centered close-up, or **Fit full picture** to keep both views side by side. If a single cut needs two different overrides, split it into two adjacent cuts using **+ Add cut**.
+
 ## Style feedback and examples
 
 Choose **Style feedback** on a rendered Reel to see its estimated shot length, cuts and caption area. The suggestions compare those measurements and the saved intro, ending and caption settings to the chosen video type. Correct the type if needed. Keep the settings you liked, override individual choices, or clear the option to learn from the cut and type just the changes you want. This never approves, posts or re-renders the reviewed Reel.

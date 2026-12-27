@@ -281,11 +281,19 @@ function showDialog(title,content){
   modal.scrollTop=0;
 }
 modal.addEventListener('close',()=>{modal.innerHTML='';});
+const cropChoices={
+  '':'Use default',auto:'Auto',stack:'Left above right',stack_reverse:'Right above left',
+  portrait:'Full-height solo',left:'Left',center:'Center',right:'Right',fit:'Fit full picture',panel:'2 × 2 panel'
+};
+const stackedCrop = mode => mode==='stack'||mode==='stack_reverse';
 function cut(c,i){
+  const stacked=stackedCrop(c.framing);
+  const percent=Number.isFinite(c.split_fraction)?+(100*c.split_fraction).toFixed(5):'';
   return `<div class="clip"><div class="flex"><span class="badge">${i+1}</span>
     <label>In<input aria-label="Cut ${i+1} start" name="start" type="number" min="0" step="any" value="${c.start}" required></label>
     <label>Out<input aria-label="Cut ${i+1} end" name="end" type="number" min="0" step="any" value="${c.end}" required></label>
-    <label>Crop<select aria-label="Cut ${i+1} framing" name="crop">${Object.entries({'':'Use default',auto:'Auto',left:'Left',center:'Center',right:'Right',fit:'Fit full picture',panel:'2 × 2 panel'}).map(([k,v])=>`<option value="${k}" ${(c.framing||'')===k?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label>Crop<select aria-label="Cut ${i+1} framing" name="crop">${options(cropChoices,c.framing||'')}</select></label>
+    <label ${stacked?'':'hidden'}>Left width (%)<input aria-label="Cut ${i+1} left width (%)" data-split type="number" min="25" max="75" step="any" placeholder="Auto" value="${percent}" ${stacked?'':'disabled'}></label>
     ${btn('play/'+i,icon('play',13)+'Source','btn light')}
     ${i?btn('up/'+i,'Move up'):''}${btn('remove/'+i,'Remove')}</div><p></p></div>`;
 }
@@ -294,6 +302,10 @@ function segments(){
     const cut={start:$('[name=start]',el).valueAsNumber,end:$('[name=end]',el).valueAsNumber};
     const crop=$('[name=crop]',el).value;
     if(crop)cut.framing=crop;
+    if(stackedCrop(crop)){
+      const percent=$('[data-split]',el).valueAsNumber;
+      if(Number.isFinite(percent))cut.split_fraction=percent/100;
+    }
     return cut;
   });
 }
@@ -384,6 +396,7 @@ function cutChecks(p,r){
     <details><summary>Render checks · Cover at ${q.cover.toFixed(2)}s</summary>
     ${p.source_story?`<p class="small"><strong>Source story</strong> · ${esc(p.source_story)}</p>`:''}
     <div class="checkFacts small">
+      ${Number.isInteger(q.stacked_shots)&&q.stacked_shots>0?`<span>${q.stacked_shots} shot${q.stacked_shots===1?'':'s'} stacked vertically</span>`:''}
       <span>Audio checked against the cut</span>
       <span>${q.shown} of ${q.words} words highlighted</span>
       ${q.retimed?`<span>${q.retimed} word timings adjusted</span>`:''}
@@ -462,6 +475,7 @@ function editor(p,r){
     <section class="panel">
       <div class="row"><h3>Source cuts</h3><span id="length" class="badge"></span></div>
       <p class="small">Start and end times in seconds. Up to 54 seconds of footage plus an optional closing card. Source length ${p.duration.toFixed(2)}s.</p>
+      <p class="small">Set Crop to <strong>Auto</strong> to stack detected side-by-side views. Choose which side goes on top or select <strong>Full-height solo</strong> to center one speaker.</p>
       <div id="cuts">${f.segments.map(cut).join('')}</div>
       <div class="tools">${btn('add','+ Add cut','btn light')}${out(r.track||'/media/'+p.id+'/words.json','Timed transcript '+icon('external',14))}</div>
     </section></div>
@@ -775,6 +789,10 @@ document.addEventListener('input',e=>{
     describeOptions();
   }
   if(e.target.id==='reelSearch'){shelf.query=e.target.value;list();}
+  if(e.target.name==='crop'){
+    const width=$('[data-split]',e.target.closest('.clip'));
+    width.parentElement.hidden=width.disabled=!stackedCrop(e.target.value);
+  }
   if(e.target.closest('#edit')){markDirty();if(e.target.closest('#cuts,#corrections'))snippets();}
 });
 document.addEventListener('change',e=>{
