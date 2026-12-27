@@ -15,7 +15,7 @@ import av
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
-from . import captions, visuals
+from . import captions, vertical, visuals
 from .source import command, media_environment
 
 TOOLS = Path(__file__).resolve().parents[1] / ".tools"
@@ -89,6 +89,7 @@ class Cut:
     first: int
     stop: int
     framing: str = ""
+    split_fraction: float | None = None
 
 
 def _timeline(segments, duration):
@@ -99,7 +100,8 @@ def _timeline(segments, duration):
             raise ValueError(f"Invalid source selection {a:g}–{b:g} s, video is {duration:.2f} s.")
         first = round(seconds * FPS)
         seconds += b-a
-        cuts.append(Cut(a, b, first, round(seconds * FPS), item.get("framing","")))
+        cuts.append(Cut(a, b, first, round(seconds * FPS), item.get("framing",""),
+                        item.get("split_fraction")))
     if not cuts or len(cuts) > 60 or seconds > 54.001:
         raise ValueError("Select 1–60 cuts totalling up to 54 seconds.")
     return cuts
@@ -345,7 +347,8 @@ class Camera:
         return im.resize((W,H), Image.Resampling.BILINEAR, box=(x,y,x+w,y+h)), False
 
 
-def _frames(container, stream, cuts, mode, native=False, schedule=(), cinema=False, hold_at=None):
+def _frames(container, stream, cuts, mode, native=False, schedule=(), cinema=False, hold_at=None,
+            vertical_frames=()):
     offset = (stream.start_time or 0)*float(stream.time_base)
     for cut in cuts:
         camera = Camera(cut.framing or mode)
@@ -370,8 +373,10 @@ def _frames(container, stream, cuts, mode, native=False, schedule=(), cinema=Fal
             if rotation:
                 picture = picture.rotate(rotation, expand=True)
             # Custom layouts crop against their actual picture window.
-            shot = visuals.shot_at(schedule,target-offset) if not native else None
-            yield (picture,False) if native else camera.project(picture,shot,cinema)
+            if native or n in vertical_frames:
+                yield picture,False
+            else:
+                yield camera.project(picture,visuals.shot_at(schedule,target-offset),cinema)
 
 
 def _heading(text, accent, end=False):
@@ -460,6 +465,8 @@ class Compositor:
         self.layout = plan.get("layout","standard")
         self.art = (None if self.layout=="standard" else
                     visuals.Layout(self.layout,plan.get("framing","auto"),cuts,plan.get("_shots",())))
+        self.views, self.stacked_shots = vertical.frames(
+            cuts, plan.get("_shots",()), plan.get("framing","auto"), FPS, plan.get("_hold_at"))
         self.reveal = plan.get("_reveal",False)
         self.cinema = self.reveal and plan.get("style_kind")=="highlights"
         self.shown = {}
@@ -476,7 +483,8 @@ class Compositor:
         self.accent = self.art.accent if self.art else _accent(plan.get("accent"))
         self.mask = _mask()
         self.ink = Image.new("RGB", (W,H), INK)
-        self.credit = "" if self.art else _clean(plan.get("credit"))[:80]
+        self.source_credit = _clean(plan.get("credit"))[:80]
+        self.credit = "" if self.art else self.source_credit
         self.style = plan.get("opening","classic")
         self.fixed = self.layout=="speaker" and self.style=="classic"
         if self.style=="none":
@@ -496,14 +504,15 @@ class Compositor:
         self.active, self.layer = None, None
         self.stop, self.nframes = cuts[-1].stop, nframes
 
-    def header(self, im, progress):
-        if not self.credit:
+    def header(self, im, progress, full_frame=False):
+        credit = self.source_credit if full_frame else self.credit
+        if not credit:
             return
         draw = ImageDraw.Draw(im)
         draw.rectangle((86,158,926,163), fill="#6D7472")
         draw.rectangle((86,158,88+int(838*progress),163), fill=self.accent)
         font = _font("seguisb", 34)
-        line = self.credit
+        line = credit
         while font.getlength(line) > 785:
             line = line[:-2]+"…"
         draw.text((86,180), line, fill=WHITE, font=font, stroke_fill=INK, stroke_width=2)
@@ -543,7 +552,33 @@ class Compositor:
         im.paste(layer, (CX-layer.width//2,y), layer)
         return im
 
+    def _vertical_title(self, im, t, stacked):
+        # Leave the presenter and the captions at the seam clear. Even a
+        # fixed headline expires here so the rest of the graphic is readable.
+        if self.head is None or t >= self.open_time:
+            return
+        layer = self.head
+        at_seam = stacked and self.caption_band != "lower"
+        limit = 332 if at_seam else 252
+        if layer.height > limit:
+            layer = layer.resize((round(layer.width*limit/layer.height),limit), Image.Resampling.LANCZOS)
+        if t > self.open_time-.2:
+            alpha = (self.open_time-t)/.2
+            layer = layer.copy()
+            layer.putalpha(layer.getchannel("A").point(lambda x: x*alpha))
+        center = 1320 if at_seam else 1080
+        y = center-layer.height//2
+        shade = Image.new("RGB",(W,layer.height+32),INK)
+        im.paste(shade,(0,y-16),Image.new("L",shade.size,round(170*min(1,(self.open_time-t)/.2))))
+        im.paste(layer, ((W-layer.width)//2,y), layer)
+
     def _prepare(self, raw, wide, t):
+        view = self.views.get(round(t*FPS))
+        if view is not None:
+            # A ticker outside the two final crops should not hide new captions.
+            keep_text = self.guard.ranges is not None and self.guard.detect(raw,t)
+            image = vertical.compose(raw,view,self.guard.cover and not keep_text)
+            return image,self.guard.detect(image,t),None
         if self.art:
             # Inspect the source pane alone. Our own title and highlighted words
             # must never trigger embedded-caption detection on a later frame.
@@ -562,18 +597,26 @@ class Compositor:
 
     def cover(self, raw, wide, t):
         im,embedded,top = self._prepare(raw,wide,t)
-        im = self.opening(im,.45,wide,embedded,top)
-        self.header(im,1)
+        view = self.views.get(round(t*FPS))
+        if view is not None:
+            self._vertical_title(im,.45,view.split is not None)
+        else:
+            im = self.opening(im,.45,wide,embedded,top)
+        self.header(im,1,view is not None)
         return im
 
     def body(self, raw, wide, t):
         im,embedded,top = self._prepare(raw,wide,t)
         panel = any(a <= round(t*FPS) < b for a,b in self.panels)
-        if not self.art and not panel and not embedded and not (self.cinema and wide):
-            im.paste(self.ink, (0,0), self.mask)
-        if self.fixed or t < self.open_time:
-            im = self.opening(im, t, wide, embedded,top)
-        self.header(im, t*FPS/self.nframes)
+        view = self.views.get(round(t*FPS))
+        if view is not None:
+            self._vertical_title(im,t,view.split is not None)
+        else:
+            if not self.art and not panel and not embedded and not (self.cinema and wide):
+                im.paste(self.ink, (0,0), self.mask)
+            if self.fixed or t < self.open_time:
+                im = self.opening(im, t, wide, embedded,top)
+        self.header(im, t*FPS/self.nframes,view is not None)
         if embedded:
             return im
         idx = bisect_right(self.starts, t+1e-8)-1
@@ -591,7 +634,10 @@ class Compositor:
                 # phrase that starts under the opening question.
                 center = 1416 if self.caption_band == "lower" else 1360
                 under_hook = self.style == "classic" and group[0][0] < self.open_time
-                if self.art:
+                if view is not None:
+                    if view.split is not None and self.caption_band != "lower":
+                        center = vertical.DIVIDER
+                elif self.art:
                     center = {"auto":1374,"middle":1250,"lower":1410}[self.caption_band]
                     if self.layout!="podcast":
                         # Keep every glyph clear of charts, demonstrations and faces.
@@ -612,7 +658,7 @@ class Compositor:
         # Pull the eye toward one short answer, retaining the final shot as texture.
         if self.end is None:
             return
-        if self.art:
+        if self.art or self.stop-1 in self.views:
             raw, _, _ = self._prepare(raw,False,(self.stop-1)/FPS)
         bg = raw.resize((90,160)).filter(ImageFilter.GaussianBlur(4)).resize((W,H))
         bg = Image.blend(bg, self.ink, .79)
@@ -693,7 +739,7 @@ def render(source: Path, words: list[dict], plan: dict, output: Path,
                 best = -1
                 for n,(raw,wide) in enumerate(_frames(media,stream,cuts,plan.get("framing","auto"),
                         native=bool(comp.art),schedule=plan.get("_shots",()),cinema=comp.cinema,
-                        hold_at=plan.get("_hold_at"))):
+                        hold_at=plan.get("_hold_at"),vertical_frames=comp.views)):
                     if n==target or (n < comp.open_time*FPS and n % 6 == 0):
                         score = np.std(np.asarray(raw.resize((48,80)).convert("L")))
                         if n==target and score>12:
@@ -732,6 +778,7 @@ def render(source: Path, words: list[dict], plan: dict, output: Path,
         if any(t<-.0001 for t in delays):
             raise ValueError("A subtitle was shown ahead of its word.")
         report = dict(cover=round(poster_time,3),mix_match=match,frames=nframes,
+                      stacked_shots=comp.stacked_shots,
                       words=sum(map(len,comp.groups)),shown=len(delays),
                       late=sum(t>1/FPS+.001 for t in delays))
         jpg.replace(output.with_suffix(".jpg"))

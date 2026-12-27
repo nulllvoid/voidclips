@@ -9,7 +9,7 @@ import tempfile
 import av
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from . import shots
+from . import shots, vertical
 
 
 def _overview(scan):
@@ -162,7 +162,10 @@ def decisions(plan, scan, words=()):
         t=max((item for item in pool if lo<=item[1]<hi),default=(0,(lo+hi)/2,None))[1]
         base,a,b=next(w for w in reversed(windows) if w[0]<=t)
         keys.append(dict(time=round(t,3),source=round(min(b,t-base+a),3)))
-    schedule = shots.schedule(scan,cuts)
+    # A manual order still uses the detected divider unless its width was specified.
+    schedule = shots.schedule(scan, [
+        {**cut, "framing": "auto"} if cut.get("framing") in vertical.STACK_MODES
+        and "split_fraction" not in cut else cut for cut in cuts])
     # When the protective audio handle would flash the first few frames
     # of a different scene, hold the closing picture through that handle.
     # Only freeze *after* the line, leaving every sample of dialogue intact.

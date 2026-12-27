@@ -8,7 +8,7 @@ import time
 import traceback
 import uuid
 from pathlib import Path
-from . import instagram, source, delivery, styles
+from . import instagram, source, delivery, styles, vertical
 from .source import ROOT
 
 DATA=ROOT/'.studio'
@@ -311,13 +311,18 @@ def encode(p,r,words,progress):
             plan['segments']=new
             metadata['adjustments']=sum(c!=d for c,d in zip(old,new))
             metadata['warnings'].extend(warnings)
-        if not scan['shots']:
-            metadata['warnings'].append('Scene analysis unavailable. Using the full picture.')
-        elif p['duration']>750:
-            # On long sources the overview samples sparsely. Revisit only the
-            # selected windows at full analysis rate for the final picture.
-            scan=dict(shots=[s for c in plan['segments'] for s in
-                shots.analyze(media,start=c['start'],end=c['end'])['shots']])
+        if p['duration']>750 or scan.get('split_version') != 1 or not scan['shots']:
+            # Revisit only selected footage for sparse overviews and pre-stack projects.
+            # Merge overlapping source windows so a repeated excerpt has one schedule.
+            windows = []
+            for cut in sorted(plan['segments'], key=lambda c: c['start']):
+                a,b = cut['start'],cut['end']
+                if windows and a <= windows[-1][1]:
+                    windows[-1] = (windows[-1][0], max(windows[-1][1],b))
+                else:
+                    windows.append((a,b))
+            scan=dict(shots=[s for a,b in windows for s in
+                shots.analyze(media,start=a,end=b)['shots']])
         decisions=finishing.decisions(plan,scan,aligned if not plan.get('subtitle_edits') else ())
         write(track,aligned)
         words=aligned
@@ -382,9 +387,15 @@ def clean_plan(data,p):
         if not 0<=a<b<=p['duration']+.05 or b-a<.2: raise ValueError('Check the start and end of each cut.')
         cuts.append(dict(start=a,end=b))
         if c.get('framing'):
-            if c['framing'] not in ('auto','left','center','right','fit','panel'):
+            if c['framing'] not in ('auto','left','center','right','fit','panel','portrait',*vertical.STACK_MODES):
                 raise ValueError('Invalid cut framing.')
             cuts[-1]['framing']=c['framing']
+        if 'split_fraction' in c:
+            split = c['split_fraction']
+            if (c.get('framing') not in vertical.STACK_MODES or
+                    type(split) not in (int,float) or not .25 <= split <= .75):
+                raise ValueError('Choose a left panel width between 25% and 75% for a stacked cut.')
+            cuts[-1]['split_fraction'] = split
     if not 1<=len(cuts)<=60 or sum(c['end']-c['start'] for c in cuts)>54.001:
         raise ValueError('Select up to 54 seconds of speech. Studio reserves the last seconds for your closing line.')
     return dict(plan,segments=cuts)

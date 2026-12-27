@@ -62,11 +62,51 @@ const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:Stri
   assert.match(run("approved({}, {plan:{},state:'approved',approval:{}})"),/data-do="publish"/);
   assert.doesNotMatch(run("editor({duration:10,kind:'practice'},current.r)"),/data-do="approve"/);
   assert.match(run("editor(current.p,current.r)"),/Review timed phrases/);
+  // New and legacy crops round-trip without changing other cuts or any timings.
+  for(const mode of ['', 'auto','stack','stack_reverse','portrait','fit','panel','center','left','right']){
+    const html=run(`cut({start:1,end:3,framing:'${mode}'},0)`);
+    assert.equal(html.match(/ selected/g).length,1);
+    assert.ok(html.includes(`value="${mode}" selected`));
+    assert.match(html,/Left above right/);
+    assert.match(html,/Right above left/);
+    assert.match(html,/Full-height solo/);
+    assert.match(html,/data-split type="number" min="25" max="75".*placeholder="Auto"/);
+    const manual=mode==='stack'||mode==='stack_reverse';
+    assert.equal(html.includes('hidden>Left width'),!manual);
+    assert.equal(html.includes('disabled>'),!manual);
+  }
+  assert.match(run("cut({start:1,end:3,framing:'stack_reverse',split_fraction:.35},0)"),/placeholder="Auto" value="35"/);
+  const widthField={parentElement:{},valueAsNumber:35};
+  const row={querySelector:key=>key==='[data-split]'?widthField:null};
+  for(const value of ['stack','portrait','stack_reverse']){
+    handlers.input({target:{name:'crop',value,closest:key=>key==='.clip'?row:null}});
+    assert.equal(widthField.disabled,value==='portrait');
+    assert.equal(widthField.parentElement.hidden,value==='portrait');
+    assert.equal(widthField.valueAsNumber,35);
+  }
+  const queryAll=doc.querySelectorAll;
+  doc.querySelectorAll=s=>s==='.clip'?['stack_reverse','portrait','','stack','stack'].map((value,i)=>({
+    querySelector:key=>({
+      '[name=crop]':{value},'[name=start]':{valueAsNumber:i},'[name=end]':{valueAsNumber:i+1},
+      '[data-split]':{valueAsNumber:[35,75,60,NaN,51.5][i]}
+    })[key]
+  })):queryAll(s);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(segments())')),[
+    {start:0,end:1,framing:'stack_reverse',split_fraction:.35},{start:1,end:2,framing:'portrait'},{start:2,end:3},
+    {start:3,end:4,framing:'stack'},{start:4,end:5,framing:'stack',split_fraction:.515}
+  ]);
+  doc.querySelectorAll=queryAll;
   assert.equal(run('cutChecks(current.p,current.r)'), '');
   const checks=run(`cutChecks({source_story:"<untrusted>"},{strip:"/media/frame.jpg",
     checks:{keyframes:[0,1,2,3,4].map(time=>({time})),shots:7,cover:.5,held_picture:.389,
     added:3,removed:2,words:15,shown:15,retimed:6,warnings:["<check>"]}})`);
   assert.match(checks,/15 of 15 words highlighted/);
+  assert.doesNotMatch(checks,/stacked/i);
+  const stackReport=count=>run(`cutChecks({},{strip:'/media/frame.jpg',
+    checks:{shots:3,stacked_shots:${count},keyframes:[],cover:.2,words:6,shown:6,warnings:[]}})`);
+  assert.doesNotMatch(stackReport(0),/stacked/i);
+  assert.match(stackReport(1),/1 shot stacked vertically/);
+  assert.match(stackReport(2),/2 shots stacked vertically/);
   assert.match(checks,/Closing frame held for 0.39s/);
   assert.match(checks,/&lt;untrusted&gt;/);
   assert.match(checks,/&lt;check&gt;/);

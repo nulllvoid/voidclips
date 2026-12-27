@@ -12,6 +12,58 @@ _WIDTH, _HEIGHT = 160, 90
 _X = (np.arange(_WIDTH)+.5)/_WIDTH
 
 
+def _separator(image, lo, hi):
+    """Find long, sharp colour changes, tolerating resampling at a panel edge."""
+    # A two-pixel baseline survives antialiasing and includes chroma-only edges.
+    delta = np.abs(image[:,lo-1:hi] - image[:,lo+1:hi+2]).max(axis=2)
+    strong = delta >= 19
+    supported = strong.mean(axis=0) >= .7
+    if not supported.any():
+        return None
+    # A shoulder, a title bar or a chart may end abruptly partway down the image.
+    for band in np.array_split(strong,3):
+        supported &= band.mean(axis=0) >= .45
+    scores = np.minimum(delta,60).mean(axis=0)
+    candidates = np.flatnonzero(supported & (scores > np.median(scores)+11))
+    if not len(candidates):
+        return None
+    # Center a narrow gutter rather than snapping to one of its edges.
+    # Several equally strong, widely separated dividers suggest a multi-feed grid.
+    peaks = candidates[scores[candidates] >= .8*scores[candidates].max()]
+    if peaks[-1]-peaks[0] > 6:
+        return None
+    return min(hi, lo + (int(peaks[0])+int(peaks[-1])+1)//2)
+
+
+def _split_column(im):
+    """One normalized-thumbnail coordinate per sample. Zero means no evidence."""
+    # Exclude station logos, letterboxing and full-width lower thirds.
+    body = im[5:71:2]
+    x = _separator(body, _WIDTH//4, 3*_WIDTH//4)
+    if x is None:
+        return 0
+    # A crossing horizontal seam usually means a four-camera grid.
+    if _separator(im[:,5:-5:2].transpose(1,0,2), 30, 60) is not None:
+        return 0
+    for panel in (body[:,:x-3],body[:,x+3:]):
+        # Each side needs real interior detail. Flat fills and vertical bars
+        # alone are not evidence of two independent feeds.
+        if np.minimum(np.abs(np.diff(panel,axis=0)),60).mean() < .65:
+            return 0
+    return x
+
+
+def _stable_split(columns):
+    """Require the same seam in most samples, not a transient wipe."""
+    votes = columns[columns>0]
+    if len(votes) < 3 or len(votes) < .7*len(columns):
+        return None
+    seam = float(np.median(votes))
+    if np.count_nonzero(np.abs(votes-seam)<=2) < .7*len(columns):
+        return None
+    return round(seam/_WIDTH,4)
+
+
 def _features(rgb):
     """Small colour signature, clarity, text-like strokes and visual weight by column."""
     im = rgb.astype(np.float32)
@@ -45,7 +97,7 @@ def _features(rgb):
     contrast = np.minimum(np.abs(body-left).mean(axis=2),np.abs(body-right).mean(axis=2))
     weight = (np.maximum(0,contrast-14) + .7*np.minimum(edge[5:70],80)).mean(axis=0)
     weight[:3] = weight[-3:] = 0
-    return small,hist,visibility,detail,text,weight,title
+    return small,hist,visibility,detail,text,weight,title,_split_column(im)
 
 
 def _samples(path,start,end,progress):
@@ -175,7 +227,7 @@ def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
         duration,end,aspect,times,features = _samples(path,start,end,progress)
     except (OSError,av.error.FFmpegError) as exc:
         raise ValueError("Unable to decode this source video.") from exc
-    tiles,hists,visible,detail,text,weights,titles = features
+    tiles,hists,visible,detail,text,weights,titles,dividers = features
     edges,delta = _boundaries(times,tiles,hists)
     # Include partial lettering during a title's entrance or exit. Do this in
     # seconds rather than samples so long sources use the same timing.
@@ -198,9 +250,13 @@ def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
         shots.append(dict(start=round(a,3),end=round(b,3),keyframe=round(float(times[key]),3),
                           score=score,motion=round(motion,2),visibility=round(visibility,2),
                           framing=framing,focus=focus,reason=reason))
+        if aspect >= 1.25 and b-a >= .45 and titles[i:j].mean() < .5:
+            split = _stable_split(dividers[i:j])
+            if split is not None:
+                shots[-1]["split"] = split
     if progress:
         progress(1.)
-    return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots)
+    return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots,split_version=1)
 
 
 def best_frames(timeline, limit=8):
@@ -246,6 +302,8 @@ def schedule(timeline,segments):
                 if lo>cursor:
                     result.append(dict(start=cursor,end=lo,framing="fit",focus=None))
                 result.append(dict(start=lo,end=hi,framing=shot["framing"],focus=shot["focus"]))
+                if "split" in shot:
+                    result[-1]["split"] = shot["split"]
                 cursor = hi
         if cursor<b:
             result.append(dict(start=cursor,end=b,framing="fit",focus=None))
