@@ -1,0 +1,27 @@
+.tools/
+.studio/
+/dist/
+Exports/
+Archived Reels/
+Review copies/
+Highlights*/
+*.mp4
+*.wav
+*.m4a
+*.mp3
+*.mov
+*.webm
+*.mkv
+*.srt
+*.vtt
+*.pem
+*.key
+*.cmd
+!Start VOIDCLIPS.cmd
+!Setup VOIDCLIPS.cmd
+Preview.jpg
+* edit plan.md
+__pycache__/
+*.py[cod]
+.env*
+*.log

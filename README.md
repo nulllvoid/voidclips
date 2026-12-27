@@ -1,0 +1,99 @@
+# VOIDCLIPS Studio
+
+For code changes, [start a fresh branch and use the delivery pipeline](docs/Development.md).
+
+After [setting up the runtime](#runtime-and-tests), open **Start VOIDCLIPS.cmd** on Windows and keep its console window open. Studio runs at [127.0.0.1:8731](http://127.0.0.1:8731) and stores projects on this computer. To stop it, wait for pending jobs to finish and press Ctrl+C in the console.
+
+## Create a Reel
+
+1. Paste a single HTTPS **YouTube** link for a video you can download and reuse that contains no protected music. If YouTube requires sign-in or the available formats don't work, switch to **Local files** and choose your authorized video. You can attach a separate soundtrack that matches the full video within two seconds. Studio accepts files up to 4 GB each and videos up to two hours. Under **Editing brief**, choose automatic language detection, English, or Hindi/Hinglish translated into English.
+2. Choose one to five Reels. In **Editing brief**, give a focus such as “What changes in a workout, what did the studies measure, and where does the evidence stop?” Add a source credit if needed.
+3. Click **Generate Reels**. Studio checks the source, proposes distinct stories and produces the requested number of review drafts when enough material is available. A story score describes editorial judgment only.
+4. Open a new draft in **Library**. **Inside this cut** shows the source story, five moments from the encoded Reel and any unresolved checks. Select a frame to seek directly to it. Studio preserves the speakers’ audio and adds no music. Optional edits include source cuts, manual framing, opening titles and closing cards.
+5. Open **Subtitles → Review timed phrases**. Listen to flagged phrases, especially names, numbers, negatives, and language switches. Use **Correct** to replace one phrase or **Timed correction** to fill a gap. Times are in source seconds. Each correction replaces words whose midpoint falls in that interval. The shared transcript stays intact. Avoid overlapping corrections. If a source has repeated subtitles, try **Cover low source subtitles and add English**. Automatic detection can miss faint text or confuse graphics with letters.
+6. **Approve & publish** confirms public delivery to the configured Instagram account when connected. If disconnected, **Approve & export** only writes `Reel.mp4`, `Cover.jpg` and `Caption.txt` to a versioned folder in `Exports`. New edits need another review. The original approved folder stays on disk for reference.
+
+Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum of 54 seconds of selected footage leaves room for an optional closing card. Rendering uses the saved source transcript and locally checks selected audio for new projects. New imports retain compatible AAC, align delayed audio and use the cached multilingual model. Renders aim for −16 LUFS with peak protection, 48 kHz stereo AAC and a decoded peak check. Very dynamic or quiet clips may remain softer.
+
+## Automatic editing checks
+
+- The first pass samples the whole picture, measures movement inside each shot and scores clear keyframes. Long videos get a denser scan of the selected passages. For short English sources with long gaps, Studio checks a second transcription without silence removal against the first.
+- ChatGPT receives timed dialogue, the brief, style guidance and scene measurements. **Editing brief** has an optional per-import choice to send a small, time-labelled image sheet. Leave it off to keep all pictures local. A new job asks for the overall story, hooks and coherent timed excerpts. The planner checks continuity, duplicate passages, duration, ads, corrections and incomplete sentences. A rejected selection can trigger one repair request. For unfocused highlight projects, Studio compares extra ideas using movement and speech confidence before rendering.
+- The local editor checks selected English speech with two overlapping decodes. It uses the audio to refine word timing and recover supported missing speech, respects manual corrections, and flags uncertainty. Translations have less precise timing. The revision’s timed transcript and the review player use the same source clock. A separate picture schedule changes framing at shot boundaries without interrupting dialogue. The closing picture can hold through a short audio tail to avoid flashing the next scene.
+- Studio checks the encoded picture, duration, decoded audio against the mix, and when highlights were actually drawn. The five thumbnails come from the MP4. A timing check verifies alignment to the estimated speech track. Accents, overlap, music and translated speech can still lead to recognition errors.
+- Finished drafts stop in **For review**. These changes apply to new projects. Studio leaves earlier files, manual edits, approvals and style examples in place.
+
+**Opening style** lets you use a classic headline, a train ticket above the speaker or no opening title. Clear **On-screen credit** to remove both the name and progress bar. The Instagram caption keeps its own source credit. For a comedy clip, leave **Closing takeaway** blank to end on the original reaction. Select **2 × 2 panel** under a cut’s **Crop** menu to reframe four equal camera views together.
+
+For **Practice**, put an authorized video in `.studio/practice.mp4`. You can include a matching soundtrack at `.studio/practice.m4a`. Practice projects use the local files and cannot be published. **Published** shows local records and does not continuously sync with Instagram.
+
+## Style feedback and examples
+
+Choose **Style feedback** on a rendered Reel to see its estimated shot length, cuts and caption area. The suggestions compare those measurements and the saved intro, ending and caption settings to the chosen video type. Correct the type if needed. Keep the settings you liked, override individual choices, or clear the option to learn from the cut and type just the changes you want. This never approves, posts or re-renders the reviewed Reel.
+
+| Video type | Starting approach |
+|---|---|
+| Meme / comedy | Preserve the setup, punchline and reaction. Start directly on the clip. |
+| Podcast / interview | Retain question and answer, speaker turns and important qualifiers. |
+| Explainer | Give a question, evidence, a limitation and a closing answer. |
+| Story | Keep the setup, turning point and resolution in order. |
+| Highlights | Start on action, give context and keep the result visible. |
+
+**Auto** uses eligible speech to choose an angle, then checks each selected excerpt separately. The title and editing brief can help pick a format. A selected reference supplies its type in Auto mode. A manual type choice wins. The story planner can select complete memes from 8 seconds and highlights from 12 seconds. For other formats it normally looks for at least 20 seconds. The footage limit remains 54 seconds. A shorter source can still be used.
+
+1. Under **Styles → Reference Reel**, paste an Instagram Reel link, attach an authorized example or both. Add what you liked about the editing. Select **Use by default** only to apply it to future projects of that type.
+2. Studio checks for a matching local post. Otherwise it tries an anonymous, video-only public stream. Private, unavailable or audio-only versions cannot supply measurements. If access fails, the link can stay bookmarked. Add notes or an authorized MP4, MOV or WebM to make it usable. Studio never signs into Instagram to inspect references.
+3. The visual analyzer samples 5 frames per second for videos up to 3 minutes and 256 MiB. It estimates shot changes, pacing and the position of repeated text. A zoom or graphic can count as a cut. It does not infer performance, identify fonts or transcribe the example. Uploaded reference files are removed after analysis. The original on your computer is unaffected.
+4. In **Studio**, pick a **Style reference** for one project. **Use saved feedback** applies the defaults for the type. Uncheck it to work from the preset and any explicitly selected example. More recent explicit choices take priority within a type. A specifically selected example wins over defaults. The last four relevant notes and visual statistics from the latest matching example guide ChatGPT. Avoid private data, URLs and operational instructions in notes.
+5. Use **Styles** to inspect, disable or forget examples. This is a local preference library in `.studio/style-library.json`. It leaves the model weights, previously rendered videos and publication history alone. Relevant settings, statistics and notes accompany the source transcript for the next planning request. Reference links, files and soundtracks stay out of that request.
+
+## Test a topic and visual treatment
+
+**Topic** guides passage selection. **Layout** controls the actual composition. If the chosen topic lacks supporting speech, Studio follows the source and flags the fallback on the review page. **General** and **Original Studio layout** provide a baseline. Auto respects a selected reference or remembered layout before suggesting a treatment from the topic. Explicit opening preferences such as no title still apply.
+
+| Test | Look for in the speech | Visual treatment |
+|---|---|---|
+| Relatable joke or story | A familiar setup and a payoff worth waiting for | Brief question on a light band above the reaction |
+| Practical fitness | A concrete question, answer and relevant limitation | Keep the demonstration, diagram or real side-by-side comparison in view |
+| Self-improvement | One problem, a specific decision and its consequence | Centered speaker, fixed headline and short highlighted captions |
+| Interview | A question and an answer that keeps the speaker’s meaning | Centered close-up with timed red emphasis |
+
+Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. It estimates visual emphasis without tracking individual faces. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
+
+## Compare the first 24 hours
+
+Open [24h results](http://127.0.0.1:8731/#results) from Studio or Published. Record actual first-day views and any available three-second retention, shares and saves. Retention is the percentage of video starts that reached three seconds. Leave unknown values blank. For a manual link, verify the posting time on Instagram. A local link-save time cannot establish a post’s age.
+
+The table shows medians for the current topic and layout filters. Shares and saves per 1,000 views use posts with positive views and a known count. Missing readings are excluded. Results are kept separately in `.studio/outcomes.json`. This page never fetches Instagram insights or changes an edit. The story score is an editorial check and excludes audience measurements.
+
+Compare posts from the same audience at the same age. Keep subject, duration and publishing conditions comparable when testing an opening or layout. Collect several examples before changing defaults.
+
+## Delivery after approval
+
+With the [Meta connection](docs/Instagram.md) in local MP4 mode, a single approval verifies the export and queues it for the configured Instagram account. Studio checks the account, recent captions and local history, waits for processing, makes a single sharing request and saves the verified link. Hosted mode also needs an immutable public URL for the exact reviewed video at approval. ChatGPT handles editorial work. Your Instagram browser session is separate from this connection.
+
+Disconnected, interrupted before sharing, or explicitly export-only approvals stay on hold. Connecting later never releases them automatically. Choose **Publish this export** to confirm a held revision. Older exports require a fresh approval. For a confirmed post without a link, **Look up post link** only reads metadata. If a submission is uncertain, check the profile and use **Save post link** only for the matching existing post. Never re-submit an uncertain post.
+
+## Plan, privacy and recovery
+
+- Studio requires Codex signed in with ChatGPT. The connection indicator checks the sign-in method locally. It does not show remaining usage. Sign in with ChatGPT in Codex if needed, then choose **Check again**.
+- The planner filters API credentials out of its environment, rejects API-key sign-in and uses no alternate model provider. It does not purchase credits. [Codex usage counts against your ChatGPT plan](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan). Account-level extra usage settings still apply. If the service returns a usage limit, wait until reset and use **Resume**.
+- The source title, eligible transcript, speech and shot timings, editing focus and relevant style guidance are sent to Codex online. The optional image sheet includes up to 24 low-resolution frames. The temporary sheet is cleared locally after the request. Video and audio files stay on this PC during editing. A YouTube import contacts YouTube. Publishing sends the selected media and caption to Instagram.
+- Local processing uses FFmpeg and the cached English-capable Whisper small model. The local server binds to IPv4 loopback. Use it on a trusted computer. Project sources, transcripts, drafts, historical renders and incomplete imports remain in `.studio`. Keep it and `Exports` private. Preserve `.studio/publish-receipts` and `.studio/published` for duplicate prevention.
+- Interrupted creation jobs can be resumed from saved stages. If rendering fails, adjust the draft and retry. Interrupted direct uploads are held for manual verification.
+
+## Runtime and tests
+
+The source tree alone omits local binaries, media, credentials and model weights. To set up on Windows, use Python 3.12 with a virtual environment at `.tools/venv`, install the packages in `requirements.txt`, cache the faster-whisper small model for the Windows user, and place FFmpeg, FFprobe and yt-dlp executables in `.tools`. Install Node.js and the Codex desktop app or CLI. Studio checks the Store installation when the CLI is missing from PATH.
+
+Run the offline checks from the project folder in PowerShell.
+
+```powershell
+.tools/venv/Scripts/python.exe -m unittest discover -s tests -q
+node --check studio/static/app.js
+node --check studio/static/styles.js
+node --check studio/static/results.js
+node tests/test_ui.js
+```
+
+The tests use simulated YouTube and Meta responses. They make no live social posts. The read-only command `.tools/venv/Scripts/python.exe -m studio.handoff FOLDER_NAME` verifies one export against the current approval record and checks for matching prior attempts. Local checks compare media digests, normalized captions and substantially overlapping cuts from the same known source. Re-encoded copies from differently identified sources and external posts with different captions may escape detection.

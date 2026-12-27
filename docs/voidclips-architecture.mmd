@@ -1,0 +1,67 @@
+flowchart TB
+    subgraph studio["VOIDCLIPS Studio · On this PC"]
+        source["Authorized YouTube link, local files<br/>or practice project"]
+        prep["Align audio · Whisper transcription<br/>or local translation into English"]
+        scan["Measure motion and shot boundaries<br/>Rank keyframes across the source"]
+        check["Verify story continuity, overlap and duration<br/>Compare visual openings and speech confidence"]
+        align["Recheck selected speech on the source clock<br/>Repair word timings and protect final syllables"]
+        render["Render 9:16 · Lock crop per shot<br/>Reveal captions in sync · Level audio"]
+        verify["Decode MP4 · Check audio and highlight clocks<br/>Build five-frame review strip"]
+        review{"Review the Reel,<br/>facts and caption"}
+        practice["Practice only<br/>Download without publishing"]
+        exportFiles["Approve and export<br/>Reel.mp4 · Cover.jpg · Caption.txt"]
+        example["Instagram Reel link or local example"]
+        analyze["Measure shot length and caption area<br/>Use notes if video is unavailable"]
+        styles["Local style library<br/>Separate preferences by video type"]
+        choose["Check topic against eligible speech<br/>Combine format, feedback and selected example"]
+        treatment["Recheck each excerpt<br/>Choose layout, opening and captions"]
+
+        source --> prep --> scan
+        example --> analyze --> styles
+        review -->|Save style feedback only| styles
+        styles -->|Future projects| choose
+        prep -->|Transcript cues| choose
+        choose --> treatment --> align --> render
+        render --> verify --> review
+        review -->|Optional edits| align
+        review -->|Practice| practice
+        review -->|Confirm rights and approval| exportFiles
+    end
+
+    planner["ChatGPT plan via Codex · Online<br/>Summarize source and propose timed stories"]
+    prep -->|Title, timed transcript and focus| planner
+    scan -->|Shot statistics and optional image sheet| planner
+    choose -->|Preferences, notes and measurements| planner
+    planner --> check
+    check -->|One bounded repair if needed| planner
+    check -->|Validated stories| treatment
+
+    subgraph posting["Delivery to Instagram"]
+        held["Held locally · no automatic replay"]
+        queue["Save approval and queue exact revision"]
+        checks["Verify MP4, caption, account,<br/>local history and recent posts"]
+        upload["Upload once and wait for processing"]
+        submit["Recheck approval · Reserve attempt<br/>Submit once"]
+        blocked["Uncertain · lock sharing<br/>Check profile for matching post"]
+        save["Published · save media ID and verified link"]
+        link["Refresh missing link with a read only"]
+
+        queue --> checks --> upload --> submit
+        submit -->|Confirmed| save
+        submit -->|Lost response| blocked
+        blocked -->|Verified existing post| save
+        save -.->|ID only| link
+        checks -->|Disconnected or invalid| held
+        held -->|Fresh explicit confirmation| queue
+    end
+
+    exportFiles -->|Disconnected| held
+    exportFiles -->|Connected and approved for public posting| queue
+    save -->|Manually enter first-day insights| results["Compare 24h views, retention,<br/>shares and saves by topic and layout"]
+
+    classDef online fill:#ede9fe,stroke:#7c3aed,color:#2e1065
+    classDef reviewStep fill:#fff7ed,stroke:#ea580c,color:#431407
+    classDef saved fill:#ecfdf5,stroke:#059669,color:#022c22
+    class planner online
+    class review,blocked reviewStep
+    class exportFiles,save saved

@@ -1,0 +1,252 @@
+"""Sample a local source on its original clock. Keep descriptors, never full frames."""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import av
+import numpy as np
+
+
+_WIDTH, _HEIGHT = 160, 90
+_X = (np.arange(_WIDTH)+.5)/_WIDTH
+
+
+def _features(rgb):
+    """Small colour signature, clarity, text-like strokes and visual weight by column."""
+    im = rgb.astype(np.float32)
+    small = im.reshape(18,5,32,5,3).mean(axis=(1,3))
+    # A fast pan can change many pixels but often keeps a similar colour mix.
+    codes = rgb[::2,::2].astype(np.int16)//64
+    bins = codes[:,:,0]*16 + codes[:,:,1]*4 + codes[:,:,2]
+    hist = np.bincount(bins.ravel(),minlength=64)/bins.size
+    y = im @ np.array([.27,.6,.13],dtype=np.float32)
+    dx = np.abs(np.diff(y,axis=1,prepend=y[:,:1]))
+    dy = np.abs(np.diff(y,axis=0,prepend=y[:1]))
+    edge = np.maximum(dx,dy)
+    bright = np.mean((y>25)&(y<242))
+    contrast = min(1.,float(y.std())/42)
+    detail = min(1.,float(np.minimum(edge,70).mean())/13)
+    visibility = contrast*(.35 + .65*min(1.,bright*2.4))
+    # Repeated high-contrast strokes across several scanlines usually mean a
+    # title, chart, game overlay, or fine detail that needs the entire width.
+    text = np.count_nonzero((dx[3:-3,7:-7]>46).sum(axis=1)>=20)>=3
+    # Avoid keyframes dominated by a high-contrast title card when there is a
+    # clearer view in the same shot. This does not require reading the words.
+    white = (y[16:72,10:-10]>156) & (np.ptp(im[16:72,10:-10],axis=2)<65)
+    strokes = np.count_nonzero(white[:,1:]!=white[:,:-1],axis=1)
+    title = (np.count_nonzero(strokes>=18)>=6 and
+             np.count_nonzero((dx[16:72,10:-10]>80).sum(axis=1)>=10)>=8)
+    # A subject that differs from both sides of the same row is a better crop
+    # candidate than a bright wall. Ignore the bottom strip with station logos.
+    body = im[5:70]
+    left = body[:,:9].mean(axis=1,keepdims=True)
+    right = body[:,-9:].mean(axis=1,keepdims=True)
+    contrast = np.minimum(np.abs(body-left).mean(axis=2),np.abs(body-right).mean(axis=2))
+    weight = (np.maximum(0,contrast-14) + .7*np.minimum(edge[5:70],80)).mean(axis=0)
+    weight[:3] = weight[-3:] = 0
+    return small,hist,visibility,detail,text,weight,title
+
+
+def _samples(path,start,end,progress):
+    # Sources have already been normalized to a single local MP4. Use a
+    # decoder thread cap and progressively sample longer conversations less.
+    opts = {"protocol_whitelist":"file,pipe","enable_drefs":"0","use_absolute_path":"0"}
+    with av.open(str(path.resolve()),format="mov",options=opts) as media:
+        if not media.streams.video:
+            raise ValueError("The source has no video track.")
+        stream = media.streams.video[0]
+        stream.codec_context.thread_count = 4
+        stream.codec_context.thread_type = "AUTO"
+        duration = float(stream.duration*stream.time_base if stream.duration else
+                         (media.duration or 0)/av.time_base)
+        end = duration if end is None else float(end)
+        if not 0 <= start < end <= duration+.1 or duration>7201:
+            raise ValueError("Choose a valid source time range up to two hours.")
+        end = min(end,duration)
+        span = end-start
+        if span <= 0:
+            raise ValueError("The selection is outside the video.")
+        fps = min(12., max(1.,9000/span))
+        origin = float((stream.start_time or 0)*stream.time_base)
+        if start:
+            media.seek(int((start+origin)/stream.time_base),stream=stream)
+        times, features = [], []
+        due, step = start, .02
+        for frame in media.decode(stream):
+            if frame.time is None:
+                continue
+            t = float(frame.time-origin)
+            if t >= end:
+                break
+            if t < due-.0001:
+                continue
+            rotation = frame.rotation % 360
+            w,h = (_HEIGHT,_WIDTH) if rotation%180 else (_WIDTH,_HEIGHT)
+            thumb = frame.reformat(width=w,height=h,format="rgb24",interpolation="BILINEAR")
+            rgb = np.rot90(thumb.to_ndarray(),rotation//90)
+            if not times:
+                aspect = frame.width/frame.height
+                if rotation%180:
+                    aspect = 1/aspect
+            times.append(t)
+            features.append(_features(rgb))
+            due = start + (math.floor((t-start+.0001)*fps)+1)/fps
+            if progress and (t-start)/span >= step:
+                progress(.93*(t-start)/span)
+                step += .02
+        if not times:
+            raise ValueError("No video frames could be decoded for this selection.")
+    return duration,end,aspect,np.array(times),tuple(map(np.stack,zip(*features)))
+
+
+def _boundaries(times,tiles,hists):
+    """Return sample indices of hard changes, with single flashes suppressed."""
+    delta = np.abs(np.diff(tiles,axis=0)).mean(axis=(1,2,3))
+    color = np.abs(np.diff(hists,axis=0)).sum(axis=1)*.5
+    jump = .65*delta + 31*color
+    if len(jump)>1:
+        returns = np.abs(tiles[2:]-tiles[:-2]).mean(axis=(1,2,3))
+        flash = returns < .4*np.minimum(delta[:-1],delta[1:])
+        jump[np.r_[flash,False] | np.r_[False,flash]] = 0
+    cuts = []
+    for i in np.flatnonzero(jump>=15):
+        local = jump[max(0,i-5):i+6]
+        # Two interview angles can have identical palettes. A sharp isolated
+        # spatial change still counts even when the colour histogram is steady.
+        baseline = float(np.median(local))
+        if jump[i] < 1.6*baseline+4 or (color[i]<.09 and jump[i]<3*baseline+6):
+            continue
+        if times[i+1]-times[0]<.19 or times[-1]-times[i+1]<.12:
+            continue
+        if not cuts or times[i+1]-times[cuts[-1]]>=.24:
+            cuts.append(i+1)
+        elif jump[i]>jump[cuts[-1]-1]:
+            cuts[-1] = i+1
+    return [0,*cuts,len(times)],delta
+
+
+def _framing(aspect,weights,text,visibility,motion,duration,tiles):
+    """One stable horizontal crop per shot. Ambiguous or moving scenes stay wide."""
+    width = min(1.,(9/16)/aspect)
+    if width>.94:
+        return "center",.5,"portrait"
+    if np.mean(text)>=.18:
+        return "fit",None,"text"
+    if visibility<.26 or duration<.5 or len(weights)<2:
+        return "fit",None,"uncertain"
+    mass = weights.sum(axis=1)
+    centers = (weights@_X)/np.maximum(mass,.01)
+    x = float(np.median(centers))
+    travel = float(np.ptp(np.quantile(centers,[.1,.9])))
+    if travel > .32*width or motion>.6:
+        return "fit",None,"action"
+    # In a mostly still interview, localized movement can distinguish the
+    # person from furniture. Never follow it across a busy or split scene.
+    required = .71
+    if motion<.095 and len(tiles)>=5:
+        activity = np.abs(np.diff(tiles[:,2:13],axis=0)).mean(axis=3)
+        moving = np.maximum(0,activity-2).mean(axis=(0,1))
+        if moving.sum()>2:
+            moving /= moving.sum()
+            axis = (np.arange(len(moving))+.5)/len(moving)
+            anchor = float(moving@axis)
+            if abs(anchor-x)<.42*width and moving[np.abs(axis-anchor)<width/2].sum()>.73:
+                x = .25*x+.75*anchor
+                required = .44
+    x = min(1-width/2,max(width/2,x))
+    if abs(x-.5)<.025:
+        x = .5
+    retention = weights[:,np.abs(_X-x)<=width/2].sum(axis=1)/np.maximum(mass,.01)
+    if np.quantile(retention,.2)<required:
+        return "fit",None,"wide"
+    return ("left" if x<.4 else "right" if x>.6 else "center"), round(x,3), "subject"
+
+
+def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
+    """Return a JSON-safe shot list. Times remain absolute even for partial scans."""
+    start = float(start)
+    path = Path(path)
+    if str(path).startswith(("//","\\\\")) or not path.is_file():
+        raise ValueError("Choose a local video for visual analysis.")
+    if progress:
+        progress(0.)
+    try:
+        duration,end,aspect,times,features = _samples(path,start,end,progress)
+    except (OSError,av.error.FFmpegError) as exc:
+        raise ValueError("Unable to decode this source video.") from exc
+    tiles,hists,visible,detail,text,weights,titles = features
+    edges,delta = _boundaries(times,tiles,hists)
+    # Include partial lettering during a title's entrance or exit. Do this in
+    # seconds rather than samples so long sources use the same timing.
+    cards = times[titles]
+    titles |= text & (np.searchsorted(cards,times+.5)>np.searchsorted(cards,times-.5))
+    shots = []
+    for i,j in zip(edges,edges[1:]):
+        a = float(times[i]) if i else start
+        b = float(times[j]) if j<len(times) else end
+        # Movement across an edit is not movement within a shot.
+        movement = np.minimum(1.,delta[i:j-1]/24)
+        motion = float(movement.mean()) if len(movement) else 0.
+        clarity = visible[i:j]
+        quality = clarity*(.64+.36*detail[i:j])*np.where(titles[i:j],.3,1.)
+        margin = np.minimum(times[i:j]-a,b-times[i:j])
+        key = i + int(np.argmax(quality+.12*np.clip(margin/.3,0,1)-.25*(margin<.07)))
+        visibility = float(clarity.mean())
+        framing,focus,reason = _framing(aspect,weights[i:j],text[i:j],visibility,motion,b-a,tiles[i:j])
+        score = round(100*float(quality[key-i])*(.7+.3*motion))
+        shots.append(dict(start=round(a,3),end=round(b,3),keyframe=round(float(times[key]),3),
+                          score=score,motion=round(motion,2),visibility=round(visibility,2),
+                          framing=framing,focus=focus,reason=reason))
+    if progress:
+        progress(1.)
+    return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots)
+
+
+def best_frames(timeline, limit=8):
+    """Pick clear, spaced-out visual candidates in presentation order."""
+    if limit<=0:
+        return []
+    ranked = sorted(timeline["shots"],key=lambda s:-s["score"])
+    start,end = timeline.get("start",0),timeline.get("end",timeline["duration"])
+    gap = min(2.,(end-start)/(3*limit))
+    # Reserve half the review frames for coverage. A fast finale should not
+    # crowd out every scene establishing why the action matters.
+    boundaries = np.linspace(start,end,min(len(ranked),limit//2)+1)
+    overview = []
+    for a,b in zip(boundaries,boundaries[1:]):
+        best = next((s for s in ranked if a<=s["keyframe"]<b),None)
+        if best:
+            overview.append(best)
+    picked = []
+    for shot in overview+ranked:
+        t = shot["keyframe"]
+        if shot["score"]>=15 and all(abs(t-other)>=gap for other in picked):
+            picked.append(t)
+        if len(picked)>=limit:
+            break
+    return sorted(picked)
+
+
+def schedule(timeline,segments):
+    """Intersect source shots with the requested edits without moving edit boundaries."""
+    result = []
+    for seg in segments:
+        a,b = float(seg["start"]),float(seg["end"])
+        mode = seg.get("framing") or "auto"
+        if mode!="auto":
+            fixed = {"left":.255,"center":.5,"right":.745}
+            result.append(dict(start=a,end=b,framing=mode if mode in fixed else "fit",
+                               focus=fixed.get(mode)))
+            continue
+        cursor = a
+        for shot in timeline["shots"]:
+            lo,hi = max(a,shot["start"]),min(b,shot["end"])
+            if hi>lo:
+                if lo>cursor:
+                    result.append(dict(start=cursor,end=lo,framing="fit",focus=None))
+                result.append(dict(start=lo,end=hi,framing=shot["framing"],focus=shot["focus"]))
+                cursor = hi
+        if cursor<b:
+            result.append(dict(start=cursor,end=b,framing="fit",focus=None))
+    return result
