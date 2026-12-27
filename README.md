@@ -89,7 +89,7 @@ Choose **Style feedback** on a rendered Reel to see its estimated shot length, c
 | Self-improvement | One problem, a specific decision and its consequence | Centered speaker, fixed headline and short highlighted captions |
 | Interview | A question and an answer that keeps the speaker’s meaning | Centered close-up with timed red emphasis |
 
-Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. It estimates visual emphasis without tracking individual faces. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
+Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. In **Style & layout** or **Cuts**, choose **Follow active speaker**, **Smart zoom**, or both. On supported Windows PCs, the local face detector combines mouth movement with speech energy. The camera follows confident turns and can ease into a close-up by up to 6.5%. The source and portrait preview share the same crop path. Overlapping voices, obstructed faces and room noise can make speaker estimates uncertain. Manual crops, split panels, highlights and graphics stay outside the automatic camera path. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
 
 The draft header shows the running Studio build and renderer version beside the build that produced the video. Re-render to apply new framing and caption logic to an older draft. Each build ID fingerprints the installed source, including unpacked editions.
 

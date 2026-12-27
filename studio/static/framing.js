@@ -39,7 +39,20 @@ function framingView(shot,settings,fallback,layout){
   }
   const split=stackedCrop(mode)?settings.split_fraction??shot.split??.5:null;
   const focus=mode==='fit'?null:auto?shot.focus:({left:.255,right:.745}[mode]??.5);
-  return {mode,auto,split,focus};
+  const camera=auto&&split==null&&['standard','speaker','podcast'].includes(layout)?shot.camera:null;
+  return {mode,auto,split,focus,camera,wideZoom:!!shot.wide_zoom};
+}
+
+// Interpolate source-clock boxes exactly as studio.camera.box_at. A confirmed
+// speaker change cuts directly across the frame without panning through empty space.
+function cameraBox(frames,time){
+  const i=frames.findIndex(f=>f[0]>time);
+  if(i===0)return frames[0].slice(1,5);
+  if(i<0)return frames.at(-1).slice(1,5);
+  const a=frames[i-1],b=frames[i];
+  if(b[5])return a.slice(1,5);
+  const u=(time-a[0])/(b[0]-a[0]);
+  return a.slice(1,5).map((value,j)=>value+(b[j+1]-value)*u);
 }
 
 function framingMatches(shots,cuts,edits,index,fallback){
@@ -75,6 +88,13 @@ function drawFraming(ctx,video,view,layout,cinema,cover){
   const bounds={speaker:[1080,910,386],podcast:[1080,1340,372],fitness:[1080,876,398],reaction:[1008,852,414]}[layout];
   const inset=!bounds&&cinema&&auto&&w>h;
   const [width,height,top]=bounds||[1080,inset?938:1920,0];
+  if(view.camera?.length&&!cinema){
+    const [x,y,bw,bh]=cameraBox(view.camera,video.currentTime);
+    const dh=view.wideZoom?Math.round(width*h/w):height;
+    const dy=top+Math.floor((height-dh)*(bounds ? .5 : .45));
+    draw(x*w,y*h,Math.min(1-x,bw)*w,Math.min(1-y,bh)*h,(1080-width)/2,dy,width,dh);
+    return;
+  }
   if(mode==='panel'&&layout!=='fitness'){
     const tw=width/2,th=bounds?height/2:570, sw=Math.min(w/2,h/2*tw/th),sh=bounds?h/2:sw*th/tw;
     const dw=bounds?sw*th/sh:tw;
@@ -106,9 +126,12 @@ async function reviewFraming(){
   const loading=$('#frameLoading'),controller=new AbortController();
   modal.addEventListener('close',()=>controller.abort(),{once:true});
   const pending=()=>modal.open&&loading.isConnected&&!controller.signal.aborted;
-  let shots;
+  const follow=$('#followSpeaker')?.checked===true, zoom=$('#smartZoom')?.checked===true;
+  const camera=follow||zoom||r.plan.follow_speaker||r.plan.smart_zoom?
+    {follow_speaker:follow,smart_zoom:zoom,layout}:{};
+  let shots,camera_warning;
   try{
-    ({shots}=await api('framing',{id:p.id,rid:r.id,rev:r.rev,segments:cuts},controller.signal));
+    ({shots,camera_warning}=await api('framing',{id:p.id,rid:r.id,rev:r.rev,segments:cuts,...camera},controller.signal));
     if(!pending())return;
     if(!shots?.length)throw Error('No shots found. Check the cut times and try again.');
   }catch(e){
@@ -175,16 +198,17 @@ async function reviewFraming(){
     const s=shot();
     view=resolve(index);
     const stacked=view.split!=null, uncertain=s.split_reason==='uncertain';
+    const describe=v=>v.camera?.length?(follow?(zoom?'Speaker + zoom':'Speaker tracking'):'Smart zoom'):cropChoices[v.mode];
     cards.forEach((card,i)=>{
       const v=resolve(i);
       card.setAttribute('aria-pressed',i===index);
       const caution=shots[i].split_reason==='uncertain'&&v.auto;
       card.classList.toggle('warning',caution);
       $('span',card).textContent=(edits.has(i)?'Edited':v.auto?'Auto':'Manual')+' · '+
-        (caution?'Check split':v.split!=null?'Stacked':cropChoices[v.mode]);
+        (caution?'Check split':v.split!=null?'Stacked':describe(v));
     });
     $('#frameLabel').textContent=`Source · Cut ${s.cut+1} · Shot ${index+1} of ${shots.length}`;
-    $('#frameMode').textContent=(view.auto?'Auto':'Manual')+' · '+cropChoices[view.mode];
+    $('#frameMode').textContent=(view.auto?'Auto':'Manual')+' · '+describe(view);
     buttons.forEach(b=>{
       const key=b.dataset.frame;
       if(key==='swap')b.disabled=!stacked;
@@ -197,10 +221,12 @@ async function reviewFraming(){
       line.style.left=(view.split*100)+'%';
     }
     const hint=$('#frameHint');
-    hint.classList.toggle('warning',uncertain);
-    hint.textContent=uncertain?'Possible split. Compare both views and check the divider.':
+    hint.classList.toggle('warning',uncertain||!!camera_warning);
+    hint.textContent=camera_warning||(uncertain?'Possible split. Compare both views and check the divider.':
       s.split!=null?'Two views detected. Check that the speaker and graphics fit.':
-      'Check the subject stays visible. Use Stack for side-by-side feeds.';
+      view.camera?.length?'Play to check the crop as the speaker moves. Choose Fit to keep this shot wide.':
+      view.auto&&(follow||zoom)?'No confident close-up here. The camera stays still.':
+      'Check the subject stays visible. Use Stack for side-by-side feeds.');
     const matches=stacked?framingMatches(shots,cuts,edits,index,fallback):[];
     reuse.hidden=!matches.length;
     reuse.textContent=`Copy order and width to ${matches.length} similar auto shot${matches.length===1?'':'s'}`;

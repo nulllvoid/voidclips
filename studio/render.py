@@ -15,7 +15,7 @@ import av
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
-from . import captions, vertical, visuals
+from . import captions, vertical, visuals, camera as speaker_camera
 from .review import Review
 from .source import command, media_environment
 
@@ -285,7 +285,7 @@ def _audio(source, cuts, nframes, sound):
 
 
 class Camera:
-    """Lock a crop per shot. Preserve widescreen diagrams and text in auto mode."""
+    """Use a stable crop unless an automatic shot has a verified camera path."""
     def __init__(self, mode):
         self.mode, self.last, self.choice = mode, None, .5
 
@@ -314,7 +314,10 @@ class Camera:
             self.choice = .5 if .32 < peak < .68 else .5 + (peak-.5)*.83
         return self.choice
 
-    def project(self, im, shot=None, cinema=False):
+    def project(self, im, shot=None, cinema=False, source_time=0.):
+        path = shot.get("camera") if self.mode=="auto" and not cinema and shot else None
+        if path and not shot.get("wide_zoom"):
+            return speaker_camera.crop(im,path,source_time,(W,H)), False
         if self.mode=="panel":
             # Keep all four reactions when a widescreen call switches to a 2×2 grid.
             bg = im.resize((54,96)).filter(ImageFilter.GaussianBlur(6))
@@ -337,8 +340,11 @@ class Camera:
             bg = bg.point(lambda x: x*.36).resize((W,H), Image.Resampling.BILINEAR)
             # Keep two subjects or fast action in view. A tight shot can
             # use more of the portrait without pushing a face under text.
-            pane = visuals._resize(im,W,938,focus) if inset else im.resize(
-                (W,round(im.height*W/im.width)),Image.Resampling.LANCZOS)
+            size = (W,round(im.height*W/im.width))
+            if path:
+                pane = speaker_camera.crop(im,path,source_time,size)
+            else:
+                pane = visuals._resize(im,W,938,focus) if inset else im.resize(size,Image.Resampling.LANCZOS)
             bg.paste(pane, ((W-pane.width)//2, int((H-pane.height)*.45)))
             return bg, True
         w = min(im.width, im.height*W/H)
@@ -377,7 +383,8 @@ def _frames(container, stream, cuts, mode, native=False, schedule=(), cinema=Fal
             if native or n in vertical_frames:
                 yield picture,False
             else:
-                yield camera.project(picture,visuals.shot_at(schedule,target-offset),cinema)
+                t = target-offset
+                yield camera.project(picture,visuals.auto_shot(schedule,t),cinema,t)
 
 
 def _heading(text, accent, end=False):

@@ -451,6 +451,10 @@ def schedule(timeline,segments):
                     result[-1]["split"] = shot["split"]
                 if "split_reason" in shot:
                     result[-1]["split_reason"] = shot["split_reason"]
+                if "camera" in shot:
+                    result[-1]["camera"] = shot["camera"]
+                    if shot.get("wide_zoom"):
+                        result[-1]["wide_zoom"] = True
                 cursor = hi
         if cursor<b:
             result.append(dict(start=cursor,end=b,framing="fit",focus=None))

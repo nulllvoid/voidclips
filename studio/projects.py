@@ -9,7 +9,7 @@ import traceback
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from . import instagram, source, delivery, styles, vertical
+from . import instagram, source, delivery, styles, vertical, camera
 from .source import ROOT
 from .build import BUILD, RENDERER
 
@@ -137,6 +137,7 @@ def create(data):
         meta['share_frames']=True
     if data.get('preview_first') is True:
         meta['preview_first']=True
+    meta.update(camera.options(data))
     if kind=='youtube':
         code=source.youtube_id(data.get('url'))
         if data.get('authorized') is not True:
@@ -281,6 +282,7 @@ def process(pid,report):
             selection=styles.resolve(p,words,cuts=plan['segments'],entries=examples)
             styles.apply(plan,selection)
             if action_mode:plan.update(opening='none',framing='fit')
+            plan.update(camera.options(p))
             if p['credit']:plan['caption']+='\n\nSource • '+p['credit']
             if p['url']:plan['caption']+='\n'+p['url']
             p['reels'].append(dict(id=uid(),state='rendering',plan=plan,rev=1,auto_edit=True))
@@ -343,11 +345,21 @@ def _scan_windows(media,mtime,size,windows):
     return shots.refined(media,[dict(start=a,end=b) for a,b in windows])
 
 
-def _scan(media,cuts):
+@lru_cache(maxsize=12)
+def _camera_windows(media,mtime,size,windows,layout,follow,zoom):
+    scan=_scan_windows(media,mtime,size,windows)
+    return camera.apply(media,scan,layout,follow,zoom)
+
+
+def _scan(media,cuts,plan=None):
     # Splitting for a crop fix should not change the sampled source windows.
     from . import shots
     stat=media.stat()
-    return _scan_windows(media,stat.st_mtime_ns,stat.st_size,tuple(shots.merged_windows(cuts)))
+    args=(media,stat.st_mtime_ns,stat.st_size,tuple(shots.merged_windows(cuts)))
+    if plan and plan.get('style_kind')!='highlights' and any(plan.get(k) for k in camera.OPTIONS):
+        return _camera_windows(*args,plan.get('layout','standard'),
+                               plan.get('follow_speaker',False),plan.get('smart_zoom',False))
+    return _scan_windows(*args)
 
 
 def preview_framing(data):
@@ -365,10 +377,15 @@ def preview_framing(data):
     with LOCK:
         p=check()
         cuts=_clean_cuts(data['segments'],p['duration'])
+        plan={**reel(p,data['rid'])['plan'],**camera.options(data)}
+        if 'layout' in data:
+            if data['layout'] not in styles.OPTIONS['layout']:
+                raise ValueError('Choose a supported layout.')
+            plan['layout']=data['layout']
     if not PREVIEW.acquire(blocking=False):
         raise ValueError('A framing preview is already being prepared. Try again shortly.')
     try:
-        scan=_scan(JOBS/pid/'source.mp4',cuts)
+        scan=_scan(JOBS/pid/'source.mp4',cuts,plan)
         if not scan['shots']:
             raise ValueError('No source frames found. Check the selected times.')
         rows=[]
@@ -377,7 +394,10 @@ def preview_framing(data):
             auto=dict(start=cut['start'],end=cut['end'])
             rows.extend(dict(shot,cut=i) for shot in shots.schedule(scan,[auto]))
         with LOCK:check()
-        return dict(shots=rows)
+        response=dict(shots=rows)
+        if scan.get('camera_warning'):
+            response['camera_warning']=scan['camera_warning']
+        return response
     finally:
         PREVIEW.release()
 
@@ -397,7 +417,9 @@ def encode(p,r,words,progress):
         progress(0.)
         aligned,metadata=_prepare_speech(p,r,words,lambda v:progress(.22*v))
         try:
-            scan=_scan(media,plan['segments'])
+            scan=_scan(media,plan['segments'],plan)
+            if scan.get('camera_warning'):
+                metadata['warnings'].append(scan['camera_warning'])
         except ValueError:
             scan=read(folder/'shots.json') if (folder/'shots.json').is_file() else dict(shots=[])
             # Keep the cached focus but never promote an unverified thumbnail
@@ -424,7 +446,7 @@ def encode(p,r,words,progress):
         # dialogue and title treatment while honoring newly previewed crops.
         from . import finishing
         try:
-            scan=_scan(folder/'source.mp4',plan['segments'])
+            scan=_scan(folder/'source.mp4',plan['segments'],plan)
             plan={**plan,'_shots':finishing.decisions(plan,scan)['schedule']}
         except ValueError:
             pass
@@ -461,7 +483,7 @@ def redo(pid,report,rid):
 
 def clean_plan(data,p):
     from .subtitles import intervals
-    plan={}
+    plan=camera.options(data)
     if 'layout' in data:
         if data['layout'] not in styles.OPTIONS['layout']:raise ValueError('Choose a supported layout.')
         plan['layout']=data['layout']
@@ -657,7 +679,8 @@ def action(d):
         state=r['state']
         if op=='edit' and state in ('planned','review','failed','approved'):
             plan=clean_plan(d['plan'],p)
-            previous={'caption_positions':[],'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,**r['plan']}
+            previous={'caption_positions':[],'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,
+                      'follow_speaker':False,'smart_zoom':False,**r['plan']}
             rerender=state in ('failed','planned') or d.get('rerender') is True or any(
                 previous.get(k)!=v for k,v in plan.items() if k not in ['caption','title'])
             r['plan'].update(plan)

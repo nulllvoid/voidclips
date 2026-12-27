@@ -140,7 +140,7 @@ function studio(){
       <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="previewFirst">Review shots before rendering. Choose which reels to render in Library.</label>
       <label class="tick" id="frameChoice"><input type="checkbox" id="shareFrames">Share up to 24 sample frames with ChatGPT to guide visual selection.</label>
     </div>
-    <div id="appearance" hidden>${styleControls()}</div>
+    <div id="appearance" hidden>${styleControls()}${cameraControls({})}</div>
     <div class="privacy">${icon('lock',14)}<span><span id="planningPolicy">ChatGPT receives the transcript, brief, style and scene timings.</span> <span id="imagePolicy">Images stay local.</span> ${btn('privacy','Plan & privacy')}</span>
       <span class="format">9:16 <i></i> 1080 × 1920</span>
     </div>
@@ -150,6 +150,16 @@ function studio(){
   <div class="row recentHead"><h2>Recent reels</h2>${go('library','View library '+icon('arrow',17),'link')}</div>
   <div id="tiles"></div>`;
   wave();choose(sourceKind);chooseStyle();list();
+}
+function cameraControls(plan){
+  return `<div class="fields">
+    <label class="tick"><input type="checkbox" id="followSpeaker" ${plan.follow_speaker?'checked':''}>Follow active speaker</label>
+    <label class="tick"><input type="checkbox" id="smartZoom" ${plan.smart_zoom?'checked':''}>Smart zoom on speech</label>
+    <p class="small" style="grid-column:1/-1">Uses face movement and sound on this PC for automatic crops. Smart zoom eases in up to 6.5% on speech. Stacked views and manual crops stay fixed.</p>
+  </div>`;
+}
+function cameraOptions(){
+  return {follow_speaker:$('#followSpeaker')?.checked===true,smart_zoom:$('#smartZoom')?.checked===true};
 }
 function describeOptions(){
   const form=$('#new');
@@ -161,7 +171,7 @@ function describeOptions(){
   $('#focus').placeholder=actionMode?'Try fast movement, crowd reaction, reveal or score change':'What should viewers learn?';
   const edited=Boolean(actionMode||$('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||$('#previewFirst')?.checked||
     (sourceKind!=='practice'&&$('#credit').value.trim()));
-  const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||
+  const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||Object.values(cameraOptions()).some(Boolean)||
     ['#topic','#styleKind','#layout'].some(k=>$(k).value!=='auto'));
   $('[data-do=brief]').classList.toggle('custom',edited);
   $('[data-do=appearance]').classList.toggle('custom',styled);
@@ -531,6 +541,7 @@ function editor(p,r){
         <input id="momentFocus" maxlength="350" value="${esc(p.focus)}"></label>
         <p class="small">Matches use local picture and sound cues. Check the source before changing your edit.</p>
         ${btn('findAction','Find moments','btn light')}</details>`:''}
+      ${cameraControls(f)}
       <div id="cuts">${f.segments.map(cut).join('')}</div>
       <div class="tools">${btn('add','+ Add cut','btn light')}${out(r.track||'/media/'+p.id+'/words.json','Timed transcript '+icon('external',14))}</div>
     </section></div>
@@ -717,6 +728,7 @@ async function create(form){
   fields.action_mode=$('#actionMode')?.checked===true;
   fields.share_frames=!fields.action_mode&&$('#shareFrames').checked;
   fields.preview_first=$('#previewFirst')?.checked===true;
+  Object.assign(fields,cameraOptions());
   try{
     b.disabled=true;
     form.inert=true;
@@ -944,6 +956,7 @@ document.addEventListener('submit',async e=>{
       case 'recordResult':await saveResult(form,body);break;
       case 'edit':
         delete body.start;delete body.end;delete body.crop;
+        Object.assign(body,cameraOptions());
         body.subtitle_edits=changes();
         body.caption_positions=phrasePositions;
         body.cover_subtitles=body.subtitleMode==='cover';

@@ -105,6 +105,8 @@ async function creatorChecks(){
   url.closest=s=>s==='#new'?form:null;
   const rights=field('rights'),frames=field('shareFrames'),policy=field('imagePolicy');
   field('previewFirst').checked=true;
+  field('followSpeaker').checked=true;
+  field('smartZoom').checked=false;
   const video=field('video'),audio=field('audio');
   field('focus');field('language','auto');field('count','3');field('error');
   field('credit').parentElement={};
@@ -152,6 +154,8 @@ async function creatorChecks(){
     assert.deepEqual(requests.map(([k])=>k),['file','create']);
     assert.equal(requests[1][1].kind,'local');
     assert.equal(requests[1][1].preview_first,true);
+    assert.equal(requests[1][1].follow_speaker,true);
+    assert.equal(requests[1][1].smart_zoom,false);
     assert.equal(requests[1][1].video,'file-key');
     assert.ok(!('url' in requests[1][1])&&!('authorized' in requests[1][1]));
     assert.equal(form.inert,false);
@@ -501,6 +505,17 @@ async function framingChecks(){
   assert.equal(framingView({...shots[0],split:.65},{framing:'auto'},'fit').mode,'stack_reverse');
   assert.equal(framingView(shots[1],{},'auto').mode,'fit');
   assert.equal(framingView({framing:'left',focus:.3},{},'auto','fitness').mode,'fit');
+  const motion=[[9,.1,0,.3,1,false],[10,.2,0,.3,1,false],[11,.6,0,.3,1,true]];
+  assert.ok(Math.abs(fixture.cameraBox(motion,9.5)[0]-.15)<1e-7);
+  assert.equal(fixture.cameraBox(motion,10.9)[0],.2);
+  assert.equal(fixture.cameraBox(motion,11)[0],.6);
+  const speaker={framing:'fit',focus:null,camera:motion};
+  assert.equal(framingView(speaker,{},'auto','standard').camera,motion);
+  assert.equal(framingView(speaker,fit,'auto','standard').camera,null);
+  assert.equal(framingView({...speaker,split:.5},{},'auto','standard').camera,null);
+  fixture.drawFraming(context,{readyState:2,videoWidth:1920,videoHeight:1080,currentTime:11},
+    framingView(speaker,{},'auto','standard'),'standard',false,false);
+  assert.deepEqual(frames.at(-1),[1152,0,576,1080,0,0,1080,1920]);
   // Closing before the check finishes cannot open a stale preview or modify any cut.
   const pending=reviewFraming();
   dialog.close();
