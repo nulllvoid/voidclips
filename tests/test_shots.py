@@ -9,6 +9,11 @@ from PIL import Image, ImageDraw
 
 from studio import shots, source
 
+if __package__:
+    from .media_fixtures import rotate_phone_video
+else:
+    from media_fixtures import rotate_phone_video
+
 
 def scene(x=80, color="navy", two=False):
     image = Image.new("RGB",(320,180),color)
@@ -67,9 +72,7 @@ class ShotTests(TestCase):
         data = shots.analyze(self.path)
         self.assertEqual([s["framing"] for s in data["shots"]],["left","right"])
         rotated = self.path.with_name("rotated.mp4")
-        p = source.command([source.FF,"-v","error","-i",self.path,"-c","copy",
-                            "-metadata:s:v:0","rotate=90",rotated])
-        self.assertEqual(p.returncode,0,p.stderr)
+        rotate_phone_video(self.path, rotated)
         data = shots.analyze(rotated)
         self.assertTrue(all(s["framing"]=="center" for s in data["shots"]))
 
