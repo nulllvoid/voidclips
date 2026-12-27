@@ -58,6 +58,9 @@ def _posts(db):
             labels = {}
             for name, options in _LABELS.items():
                 labels[name] = next((v for v in (plan.get(name), style.get(name)) if v in options), _UNKNOWN)
+            # Prefer the encoded revision. Caption-only edits may have changed the library title.
+            if reel.get("render_info"):
+                labels.update(render_info=reel["render_info"], revision=reel.get("rev"))
             # Manual completion timestamps record when the link was pasted.
             meta = reel.get("method") == "meta" and not reel.get("manual")
             posted = reel.get("published_at") if meta else None

@@ -35,6 +35,13 @@ class OutcomesTests(Workspace):
         data = dict(id=self.rid, op="save", age_hours=24, views=1200)
         return outcomes.action({**data, **changes})
 
+    def test_rendered_labels_are_kept_separate_from_entered_metrics(self):
+        info = dict(opening='ticket', hook='The first question', framing=['Stack', 'Fit'], language='roman')
+        self.publish_fixture(render_info=info)
+        row = self.save(render_info={"language": "en"})["rows"][0]
+        self.assertEqual(row["render_info"], info)
+        self.assertEqual(row["revision"], self.record["rev"])
+
     def test_only_published_non_practice_rows_are_eligible(self):
         for state in ("review", "approved", "posting", "queued", "uncertain", "failed"):
             self.publish_fixture(state=state)

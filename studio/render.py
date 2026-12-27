@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
 from . import captions, vertical, visuals
+from .review import Review
 from .source import command, media_environment
 
 TOOLS = Path(__file__).resolve().parents[1] / ".tools"
@@ -470,6 +471,9 @@ class Compositor:
         self.reveal = plan.get("_reveal",False)
         self.cinema = self.reveal and plan.get("style_kind")=="highlights"
         self.shown = {}
+        self.layouts = set()
+        self.cuts, self.schedule = cuts, plan.get("_shots", ())
+        self.default = plan.get("framing", "auto")
         hook = _clean(plan.get("hook") or plan.get("title"))
         duration = plan.get("hook_seconds", min(5.1, max(2.45, .31*len(hook.split()))))
         if type(duration) not in (int, float) or not 1.2 <= duration <= 5.1:
@@ -479,7 +483,9 @@ class Compositor:
         if self.caption_band not in ("middle", "lower", "auto"):
             raise ValueError("Choose middle, lower or auto for the subtitle position.")
         limit = 3 if self.layout=="speaker" else 4 if self.art else 6
-        self.groups = _phrases(cuts, captions.prepare_words(words, plan), plan.get("caption_words",limit))
+        self.review = Review(cuts, FPS, plan)
+        prepared = self.review.separate(captions.prepare_words(words, plan))
+        self.groups = _phrases(cuts, prepared, plan.get("caption_words",limit))
         self.accent = self.art.accent if self.art else _accent(plan.get("accent"))
         self.mask = _mask()
         self.ink = Image.new("RGB", (W,H), INK)
@@ -605,10 +611,38 @@ class Compositor:
         self.header(im,1,view is not None)
         return im
 
+    def _layout(self, t, view, wide):
+        """Describe what reached the compositor, including mixed framing within a reel."""
+        if view is not None:
+            return "Solo" if view.split is None else "Stack"
+        n = round(t*FPS)
+        cut = self.cuts[max(0,bisect_right(self.cut_starts, t)-1)]
+        mode = cut.framing or self.default
+        if mode == "panel" and self.layout != "fitness":
+            return "Grid"
+        if mode == "auto":
+            if self.layout in ("fitness", "reaction"):
+                return "Fit"
+            shot = visuals.shot_at(self.schedule,cut.start+(n-cut.first)/FPS)
+            if shot and shot.get("camera"):
+                return "Follow"
+            if self.art:
+                return "Fit" if shot and shot["focus"] is None else "Crop"
+        if self.art:
+            return "Fit" if mode == "fit" else "Crop"
+        return "Fit" if wide else "Crop"
+
     def body(self, raw, wide, t):
         im,embedded,top = self._prepare(raw,wide,t)
         panel = any(a <= round(t*FPS) < b for a,b in self.panels)
         view = self.views.get(round(t*FPS))
+        layout = self._layout(t, view, wide)
+        self.layouts.add(layout)
+        cut = self.cuts[max(0,bisect_right(self.cut_starts, t)-1)]
+        manual = (cut.framing or self.default) != "auto"
+        shot = visuals.shot_at(self.schedule, cut.start + t - cut.first/FPS)
+        uncertain = bool(not manual and shot and shot.get("split_reason") == "uncertain")
+        self.review.observe(t,layout,manual,uncertain,embedded)
         if view is not None:
             self._vertical_title(im,t,view.split is not None)
         else:
@@ -650,6 +684,9 @@ class Compositor:
                     center = 1460
                 elif self.caption_band == "middle" and not wide and not under_hook:
                     center = 1240
+                band = self.review.band(self.review.source((group[0][0]+group[0][1])/2))
+                if band:
+                    center = 800 if band == "raise" else 1480
                 y = center - self.layer.height//2 + round(12*(1-_ease((t-group[0][0])/.14)))
                 im.paste(self.layer,(CX-450,y), self.layer)
         return im
@@ -721,9 +758,9 @@ def render(source: Path, words: list[dict], plan: dict, output: Path,
         hold = max(2.7, min(4.8, .55+.31*len(plan["takeaway"].split()))) if _clean(plan["takeaway"]) else 0
         nframes = cuts[-1].stop + math.ceil(FPS*hold)
         comp = Compositor(plan, cuts, words, nframes)
-        if not comp.groups:
+        if not comp.groups and not plan.get("action_mode"):
             raise ValueError("No transcript words inside the selected speech. Check your cuts.")
-        fade_frames=min(5,max(0,int((nframes/FPS-comp.groups[-1][-1][1])*FPS)))
+        fade_frames=min(5,max(0,int((nframes/FPS-comp.groups[-1][-1][1])*FPS))) if comp.groups else 5
         video, sound, jpg = (Path(tmp)/p for p in ("out.mp4","sound.m4a","cover.jpg"))
         mix = _audio(source, cuts, nframes, sound)
         target = round(plan.get("_cover",-1)*FPS)
@@ -778,7 +815,9 @@ def render(source: Path, words: list[dict], plan: dict, output: Path,
         if any(t<-.0001 for t in delays):
             raise ValueError("A subtitle was shown ahead of its word.")
         report = dict(cover=round(poster_time,3),mix_match=match,frames=nframes,
-                      stacked_shots=comp.stacked_shots,
+                      stacked_shots=comp.stacked_shots,layouts=sorted(comp.layouts),
+                      transitions=comp.review.changes,
+                      highlight_issues=comp.review.issues(comp.groups,comp.shown),
                       words=sum(map(len,comp.groups)),shown=len(delays),
                       late=sum(t>1/FPS+.001 for t in delays))
         jpg.replace(output.with_suffix(".jpg"))

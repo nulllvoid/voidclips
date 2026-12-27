@@ -11,7 +11,7 @@ After [setting up the runtime](#runtime-and-tests), open **Start VOIDCLIPS.cmd**
 3. Click **Generate Reels**. Studio checks the source, proposes distinct stories and produces the requested number of review drafts when enough material is available. A story score describes editorial judgment only.
 4. Open a new draft in **Library**. **Inside this cut** shows the source story, five moments from the encoded Reel and any unresolved checks. Select a frame to seek directly to it. Studio preserves the speakers’ audio and adds no music. Optional edits include source cuts, manual framing, opening titles and closing cards.
 5. Open **Subtitles → Review timed phrases**. Listen to flagged phrases, especially names, numbers, negatives, and language switches. Use **Correct** to replace one phrase or **Timed correction** to fill a gap. Times are in source seconds. Each correction replaces words whose midpoint falls in that interval. The shared transcript stays intact. Avoid overlapping corrections. If a source has repeated subtitles, try **Cover low source subtitles and add English**. Automatic detection can miss faint text or confuse graphics with letters.
-6. **Approve & publish** confirms public delivery to the configured Instagram account when connected. If disconnected, **Approve & export** only writes `Reel.mp4`, `Cover.jpg` and `Caption.txt` to a versioned folder in `Exports`. New edits need another review. The original approved folder stays on disk for reference.
+6. **Export only** is always available on reviewed non-practice drafts, even when Instagram is connected. **Approve & publish** separately confirms public delivery to the connected Instagram account. Local export writes `Reel.mp4`, `Cover.jpg` and `Caption.txt` to a versioned folder in `Exports`. New edits need another review. The original approved folder stays on disk for reference.
 
 Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum of 54 seconds of selected footage leaves room for an optional closing card. Rendering uses the saved source transcript and locally checks selected audio for new projects. New imports retain compatible AAC, align delayed audio and use the cached multilingual model. Renders aim for −16 LUFS with peak protection, 48 kHz stereo AAC and a decoded peak check. Very dynamic or quiet clips may remain softer.
 
@@ -26,6 +26,16 @@ Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum 
 **Opening style** lets you use a classic headline, a train ticket above the speaker or no opening title. Clear **On-screen credit** to remove both the name and progress bar. The Instagram caption keeps its own source credit. For a comedy clip, leave **Closing takeaway** blank to end on the original reaction. Select **2 × 2 panel** under a cut’s **Crop** menu to reframe four equal camera views together.
 
 For **Practice**, put an authorized video in `.studio/practice.mp4`. You can include a matching soundtrack at `.studio/practice.m4a`. Practice projects use the local files and cannot be published. **Published** shows local records and does not continuously sync with Instagram.
+
+### Review a finished render
+
+In Overview, open **Check framing changes** to loop the encoded video around each change of view. A label identifies an automatic or manual crop. **Check word highlights** lists the reel timestamp, affected word, delay and whether the renderer protected text already in the footage. Choose **Check phrase** to listen to the original and adjust that phrase's position or wording. Changes apply after a new render. Source-time positions also apply when the same words recur in another cut.
+
+### Action highlights
+
+For gameplay or rides with little dialogue, enable **Action highlights** under **Editing brief**. The source must include audible sound. Add a focus such as “fast movement”, “reveal”, “crowd reaction” or “score change”. Local ranking uses movement, scene cuts, audio peaks and screen-edge changes. These are cues for review. The detector cannot identify game-specific events or read scores. Selection keeps continuous, non-overlapping windows with a lead-in and aftermath when possible. Fewer clips may be available on short recordings.
+
+This mode skips ChatGPT planning and automatic transcription. It starts wide with no opening title. Use **Cuts → Find another moment** to search the saved measurements, play each match and optionally replace the current cuts. Preview the source, adjust the cuts, write a caption and add timed subtitle corrections as needed. Normal speech projects keep their existing story checks.
 
 ### Preview shots before rendering
 
@@ -81,7 +91,11 @@ Choose **Style feedback** on a rendered Reel to see its estimated shot length, c
 
 Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. It estimates visual emphasis without tracking individual faces. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
 
+The draft header shows the running Studio build and renderer version beside the build that produced the video. Re-render to apply new framing and caption logic to an older draft. Each build ID fingerprints the installed source, including unpacked editions.
+
 ## Compare the first 24 hours
+
+New renders retain their opening line, views actually used and caption language. Use the view and language filters to compare manually recorded results for similar published revisions. Older posts without this information remain in the unfiltered list.
 
 Open [24h results](http://127.0.0.1:8731/#results) from Studio or Published. Record actual first-day views and any available three-second retention, shares and saves. Retention is the percentage of video starts that reached three seconds. Leave unknown values blank. For a manual link, verify the posting time on Instagram. A local link-save time cannot establish a post’s age.
 

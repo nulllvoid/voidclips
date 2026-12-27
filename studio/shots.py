@@ -234,7 +234,7 @@ def _framing(aspect,weights,text,visibility,motion,duration,tiles):
     return ("left" if x<.4 else "right" if x>.6 else "center"), round(x,3), "subject"
 
 
-def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
+def analyze(path: Path, *, start=0., end=None, progress=None, action_mode=False) -> dict:
     """Return a JSON-safe shot list. Times remain absolute even for partial scans."""
     start = float(start)
     path = Path(path)
@@ -275,7 +275,11 @@ def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
                 shots[-1]["split"] = split
     if progress:
         progress(1.)
-    return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots,split_version=SPLIT_VERSION)
+    result = dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots,split_version=SPLIT_VERSION)
+    if action_mode:
+        from . import action
+        result["events"] = action.events(times, tiles, visible, action.levels(path,duration))
+    return result
 
 
 def merged_windows(segments):

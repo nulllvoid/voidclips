@@ -284,6 +284,12 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   await submit('approve',false);
   assert.equal(submitted[0].args.publish,false,'A connection appearing after review cannot cause a publication.');
   assert.equal(submitted[0].args.target,'');
+  assert.match(run('editBar(current.p,current.r)'),/Export only/);
+  run("confirmDialog(false,true)");
+  assert.match(modal.innerHTML,/data-live="false" data-target=""/);
+  assert.doesNotMatch(modal.innerHTML,/Publish it publicly|Meta is disconnected/);
+  await submit('approve',false);
+  assert.equal(submitted.pop().args.publish,false);
   run("confirmDialog(false)");
   assert.match(modal.innerHTML,/Approve & publish/);
   assert.match(modal.innerHTML,/Publish to @example_creator\?/);
@@ -351,6 +357,11 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   const checks=run(`cutChecks({source_story:"<untrusted>"},{strip:"/media/frame.jpg",
     checks:{keyframes:[0,1,2,3,4].map(time=>({time})),shots:7,cover:.5,held_picture:.389,
     added:3,removed:2,words:15,shown:15,retimed:6,warnings:["<check>"]}})`);
+  const markers=run(`markerList({transitions:[{time:2.5,manual:true,layout:'Stack'}],
+    highlight_issues:[{word:'<word>',time:1,reason:'Source text protected',delay:null}]})`);
+  assert.match(markers,/Manual · Stack/);
+  assert.match(markers,/&lt;word&gt; · Source text protected/);
+  assert.match(markers,/data-do="jumpWord\/0"/);
   assert.match(checks,/15 of 15 words highlighted/);
   assert.doesNotMatch(checks,/stacked/i);
   const stackReport=count=>run(`cutChecks({},{strip:'/media/frame.jpg',

@@ -119,6 +119,9 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(n))
             if self.path=='/api/style':return self.reply(styles.action(data))
             if self.path=='/api/outcomes':return self.reply(outcomes.action(data))
+            if self.path=='/api/moments':
+                from .action import find
+                return self.reply(find(data))
             if self.path=='/api/create':return self.reply({'id':db.create(data)})
             if self.path=='/api/framing':return self.reply(db.preview_framing(data))
             if self.path=='/api/action':

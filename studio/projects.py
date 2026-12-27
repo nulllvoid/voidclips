@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from . import instagram, source, delivery, styles, vertical
 from .source import ROOT
+from .build import BUILD, RENDERER
 
 DATA=ROOT/'.studio'
 JOBS=DATA/'projects'
@@ -114,7 +115,7 @@ def snapshot():
         ps=sorted((read(f) for f in JOBS.glob('*/project.json')),key=lambda p:-p['time'])
         for p in ps:
             p['activity']=active.get(p['id'])
-        return dict(projects=ps,instagram=instagram.status(),archive=archive(),styles=styles.snapshot())
+        return dict(projects=ps,build=BUILD,renderer=RENDERER,instagram=instagram.status(),archive=archive(),styles=styles.snapshot())
 
 
 def create(data):
@@ -130,7 +131,9 @@ def create(data):
               title=str(data.get('title') or 'New video')[:120],
               focus=str(data.get('focus',''))[:350],count=count,state='working',reels=[],error='',
               credit=str(data.get('credit',''))[:70],url='',duration=0)
-    if data.get('share_frames') is True:
+    if data.get('action_mode') is True:
+        meta.update(action_mode=True)
+    elif data.get('share_frames') is True:
         meta['share_frames']=True
     if data.get('preview_first') is True:
         meta['preview_first']=True
@@ -197,7 +200,8 @@ def process(pid,report):
     folder=JOBS/pid
     media=folder/'source.mp4'
     transcript=folder/'words.json'
-    if not p['reels'] and not editor.chatgpt_ready():
+    action_mode=p.get('action_mode',False)
+    if not action_mode and not p['reels'] and not editor.chatgpt_ready():
         raise ValueError('ChatGPT sign-in required. Run codex login and choose ChatGPT, then resume.')
     if not media.exists():
         report('Preparing video',.03)
@@ -228,6 +232,7 @@ def process(pid,report):
         _,p['duration']=source.probe(media)
         if p['kind']=='local':p['source_digest']=digest(media)
         save(p)
+    if action_mode and not transcript.exists():write(transcript,[])
     if not transcript.exists():
         report('Transcribing on this PC',.15)
         words=source.transcribe(media,p['duration'],lambda x:report('Transcribing on this PC',.15+.25*x),
@@ -240,22 +245,30 @@ def process(pid,report):
         # Freeze the preference set for the whole batch, even if examples change
         # while the planner is working. Only relevant settings persist on a draft.
         with LOCK:examples=styles.snapshot()['entries'][::-1]
+        if action_mode:
+            p['style_request']={**p.get('style_request',{}),'kind':'highlights'}
         style=styles.resolve(p,words,entries=examples)
         report('Finding shots and visual highlights',.4)
         analysis=folder/'shots.json'
         try:
             scan=read(analysis) if analysis.is_file() else shots.analyze(
-                media,progress=lambda v:report('Finding shots and visual highlights',.4+.095*v))
+                media,progress=lambda v:report('Finding shots and visual highlights',.4+.095*v),
+                **({'action_mode':True} if action_mode else {}))
             if not analysis.exists():write(analysis,scan)
         except ValueError:
+            if action_mode:raise
             # A source with no usable frame samples may still decode in the
             # compositor. Retain the audio plan and surface the reduced check.
             scan={'duration':p['duration'],'shots':[]}
         p['shot_count']=len(scan['shots'])
-        with finishing.evidence(media,scan,p) as visual:
-            plans,engine=editor.plan_reels(words,p['title'],p['count'],p['focus'],True,
-                    lambda v:report('Choosing and checking stories with ChatGPT',.5+.13*v),
-                    style=style,visual=visual)
+        if action_mode:
+            from .action import plans as highlights
+            plans,engine=highlights(scan,p['focus'],p['count']),'Local action highlights'
+        else:
+            with finishing.evidence(media,scan,p) as visual:
+                plans,engine=editor.plan_reels(words,p['title'],p['count'],p['focus'],True,
+                        lambda v:report('Choosing and checking stories with ChatGPT',.5+.13*v),
+                        style=style,visual=visual)
         if not plans:raise ValueError('No complete stories found. Change your focus and try again.')
         p['engine']=engine
         p['style']={k:v for k,v in style.items() if k not in ('notes','reference')}
@@ -267,6 +280,7 @@ def process(pid,report):
             # Don't label every excerpt using the dominant topic of the full show.
             selection=styles.resolve(p,words,cuts=plan['segments'],entries=examples)
             styles.apply(plan,selection)
+            if action_mode:plan.update(opening='none',framing='fit')
             if p['credit']:plan['caption']+='\n\nSource • '+p['credit']
             if p['url']:plan['caption']+='\n'+p['url']
             p['reels'].append(dict(id=uid(),state='rendering',plan=plan,rev=1,auto_edit=True))
@@ -300,6 +314,10 @@ def _prepare_speech(p,r,words,progress):
     from .subtitles import normalize
     folder=JOBS/p['id']
     track=folder/(r['id']+'-'+str(r['rev'])+'.words.json')
+    if p.get('action_mode'):
+        write(track,[])
+        r['track']='/media/'+p['id']+'/'+track.name
+        return [],dict(warnings=[],added=0,removed=0,retimed=0)
     words=normalize(words,p.get('title',''))
     old=r['plan']['segments']
     metadata={}
@@ -421,11 +439,18 @@ def encode(p,r,words,progress):
         finishing.storyboard(video,metadata['keyframes'])
         metadata.update(result)
         if result['shown']<result['words'] or result['late']:
-            metadata['warnings'].append('Some highlights were hidden or delayed by source text or short word timings.')
+            if result.get('highlight_issues') and all(x['protected'] for x in result['highlight_issues']):
+                metadata['warnings'].append('Some highlights were held back to protect source text.')
+            else:
+                metadata['warnings'].append('Some highlights were hidden or delayed by source text or short word timings.')
         r.update(checks=metadata,track=url+'.words.json',strip=url+'.frames.jpg')
         progress(1.)
     r.update(state='review',duration=d,video=url+'.mp4',poster=url+'.jpg',digest=digest(video),
-             normalized_subtitles=True,error='')
+             normalized_subtitles=True,error='',build=BUILD,renderer=RENDERER,
+             render_info=dict(opening=plan.get('opening','classic'),
+                              hook=plan.get('hook') or plan.get('title',''),
+                              framing=result.get('layouts',[]) if isinstance(result,dict) else [],
+                              language=plan.get('caption_language','en')))
 
 
 def redo(pid,report,rid):
@@ -443,6 +468,9 @@ def clean_plan(data,p):
     if 'cover_subtitles' in data:
         if type(data['cover_subtitles']) is not bool:raise ValueError('Choose a subtitle mode.')
         plan['cover_subtitles']=data['cover_subtitles']
+    if 'caption_positions' in data:
+        from .review import positions
+        plan['caption_positions']=positions(data['caption_positions'],p['duration'])
     if 'subtitle_edits' in data:
         plan['subtitle_edits']=intervals(data['subtitle_edits'],p['duration'],with_text=True)
     if 'embedded_ranges' in data:
@@ -629,7 +657,7 @@ def action(d):
         state=r['state']
         if op=='edit' and state in ('planned','review','failed','approved'):
             plan=clean_plan(d['plan'],p)
-            previous={'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,**r['plan']}
+            previous={'caption_positions':[],'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,**r['plan']}
             rerender=state in ('failed','planned') or d.get('rerender') is True or any(
                 previous.get(k)!=v for k,v in plan.items() if k not in ['caption','title'])
             r['plan'].update(plan)
@@ -637,7 +665,7 @@ def action(d):
             for k in ('approved','export','approval','delivery','container'):
                 r.pop(k,None)
             if rerender:
-                for k in ('video','poster','digest','duration','track','strip','checks'):
+                for k in ('video','poster','digest','duration','track','strip','checks','build','renderer','render_info'):
                     r.pop(k,None)
                 save(p)
                 enqueue(pid,redo,r['id'])
