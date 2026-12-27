@@ -46,15 +46,19 @@ def _split_column(im):
     # A crossing horizontal seam usually means a four-camera grid.
     if _separator(im[:,5:-5:2].transpose(1,0,2), 30, 60) is not None:
         return 0
+    return x if _detailed_panels(body, x) else 0
+
+
+def _detailed_panels(body, x):
     for panel in (body[:,:x-3],body[:,x+3:]):
         # Each side needs real interior detail. Flat fills and vertical bars
         # alone are not evidence of two independent feeds.
         if np.minimum(np.abs(np.diff(panel,axis=0)),60).mean() < .65:
-            return 0
-    return x
+            return False
+    return True
 
 
-def _stable_split(columns):
+def _stable_edge(columns):
     """Require the same seam in most samples, not a transient wipe."""
     votes = columns[columns>0]
     if len(votes) < 3 or len(votes) < .7*len(columns):
@@ -62,7 +66,20 @@ def _stable_split(columns):
     seam = float(np.median(votes))
     if np.count_nonzero(np.abs(votes-seam)<=2) < .7*len(columns):
         return None
-    return round(seam/_WIDTH,4)
+    return seam
+
+
+def _stable_split(columns):
+    seam = _stable_edge(columns)
+    return None if seam is None else round(seam/_WIDTH,4)
+
+
+def _title_card(im, y, dx):
+    """Detect title-like strokes without reading the words."""
+    white = (y[16:72,10:-10]>156) & (np.ptp(im[16:72,10:-10],axis=2)<65)
+    strokes = np.count_nonzero(white[:,1:]!=white[:,:-1],axis=1)
+    return (np.count_nonzero(strokes>=18)>=6 and
+            np.count_nonzero((dx[16:72,10:-10]>80).sum(axis=1)>=10)>=8)
 
 
 def _features(rgb):
@@ -86,10 +103,7 @@ def _features(rgb):
     text = np.count_nonzero((dx[3:-3,7:-7]>46).sum(axis=1)>=20)>=3
     # Avoid keyframes dominated by a high-contrast title card when there is a
     # clearer view in the same shot. This does not require reading the words.
-    white = (y[16:72,10:-10]>156) & (np.ptp(im[16:72,10:-10],axis=2)<65)
-    strokes = np.count_nonzero(white[:,1:]!=white[:,:-1],axis=1)
-    title = (np.count_nonzero(strokes>=18)>=6 and
-             np.count_nonzero((dx[16:72,10:-10]>80).sum(axis=1)>=10)>=8)
+    title = _title_card(im,y,dx)
     # A subject that differs from both sides of the same row is a better crop
     # candidate than a bright wall. Ignore the bottom strip with station logos.
     body = im[5:70]
@@ -101,11 +115,15 @@ def _features(rgb):
     return small,hist,visibility,detail,text,weight,title,_split_column(im)
 
 
+def _open_video(path):
+    opts = {"protocol_whitelist":"file,pipe","enable_drefs":"0","use_absolute_path":"0"}
+    return av.open(str(path.resolve()),format="mov",options=opts)
+
+
 def _samples(path,start,end,progress):
     # Sources have already been normalized to a single local MP4. Use a
     # decoder thread cap and progressively sample longer conversations less.
-    opts = {"protocol_whitelist":"file,pipe","enable_drefs":"0","use_absolute_path":"0"}
-    with av.open(str(path.resolve()),format="mov",options=opts) as media:
+    with _open_video(path) as media:
         if not media.streams.video:
             raise ValueError("The source has no video track.")
         stream = media.streams.video[0]
@@ -260,8 +278,8 @@ def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
     return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots,split_version=SPLIT_VERSION)
 
 
-def selected(path, segments):
-    """Revisit selected footage for sparse overviews and older projects."""
+def merged_windows(segments):
+    """Source ranges in decoding order, merging overlaps and adjacent edits."""
     windows = []
     for cut in sorted(segments, key=lambda c: c["start"]):
         a,b = cut["start"],cut["end"]
@@ -269,7 +287,116 @@ def selected(path, segments):
             windows[-1] = (windows[-1][0], max(windows[-1][1],b))
         else:
             windows.append((a,b))
-    return dict(shots=[s for a,b in windows for s in analyze(path,start=a,end=b)["shots"]])
+    return windows
+
+
+def selected(path, segments):
+    """Revisit selected footage for sparse overviews and older projects."""
+    return dict(shots=[s for a,b in merged_windows(segments) for s in analyze(path,start=a,end=b)["shots"]])
+
+
+def _seam_evidence(frame):
+    """Measure every plausible divider before thumbnail scaling blurs thin borders."""
+    rotation = frame.rotation % 360
+    rgb = np.rot90(frame.to_ndarray(format="rgb24"),rotation//90)
+    h,w = rgb.shape[:2]
+    lo,hi = math.ceil(w/4), 3*w//4
+    # Ignore the station logo and lower third. A fixed column must separate the
+    # panels down most rows, not just along a sign behind the speakers.
+    body = rgb[int(.06*h):int(.78*h):3,lo-1:hi+2].astype(np.int16)
+    edges = np.abs(body[:,2:]-body[:,:-2]).max(axis=2)
+    support = (edges>=20).mean(axis=0)
+    size = (_HEIGHT,_WIDTH) if rotation%180 else (_WIDTH,_HEIGHT)
+    tile = frame.reformat(width=size[0],height=size[1],format="rgb24",interpolation="BILINEAR")
+    thumbnail = np.rot90(tile.to_ndarray(),rotation//90)
+    return w,support,thumbnail
+
+
+def _native_split(samples):
+    """Require a single persistent edge with usable content on both sides."""
+    if len(samples)<3 or len({w for w,_,_ in samples})!=1:
+        return None
+    width = samples[0][0]
+    votes = np.stack([support for _,support,_ in samples])
+    mean = votes.mean(axis=0)
+    # Reject scenery that is interrupted by a person, and short-lived wipes.
+    strong = (mean>=.82) & ((votes>=.75).mean(axis=0)>=.8)
+    peaks = np.flatnonzero(strong & (mean>=.95*mean.max()))
+    if not len(peaks) or peaks[-1]-peaks[0]>.03*width:
+        return None
+    # Center narrow gutters. A second independent divider is ambiguous.
+    edge = math.ceil(width/4) + (int(peaks[0])+int(peaks[-1])+1)//2
+    split = edge/width
+    x = round(split*_WIDTH)
+    valid = 0
+    horizontal = []
+    for _,_,thumbnail in samples:
+        im = thumbnail.astype(np.float32)
+        # A three-way call has a T-shaped join that only spans one pane.
+        # Check each side separately and require the same row over time.
+        horizontal.append([_separator(side.transpose(1,0,2),30,60) or 0
+                           for side in (im[:,3:x-2],im[:,x+2:-3])])
+        if _separator(im[:,5:-5:2].transpose(1,0,2),30,60) is not None:
+            continue
+        y = im @ np.array([.27,.6,.13],dtype=np.float32)
+        dx = np.abs(np.diff(y,axis=1,prepend=y[:,:1]))
+        if _detailed_panels(im[5:71:2],x) and not _title_card(im,y,dx):
+            valid+=1
+    if any(_stable_edge(rows) is not None for rows in np.array(horizontal).T):
+        return None
+    return round(split,4) if valid>=.6*len(samples) else None
+
+
+def _inspect_window(path, shots):
+    """Decode once per merged selection, keeping at most 12 small observations per shot."""
+    with _open_video(path) as media:
+        stream = media.streams.video[0]
+        stream.codec_context.thread_count = 4
+        stream.codec_context.thread_type = "AUTO"
+        origin = float((stream.start_time or 0)*stream.time_base)
+        if shots[0]["start"]:
+            media.seek(int((shots[0]["start"]+origin)/stream.time_base),stream=stream)
+        frames = media.decode(stream)
+        for shot in shots:
+            a,b = shot["start"],shot["end"]
+            if b-a<.45 or shot["reason"]=="portrait":
+                continue
+            samples = []
+            step = (b-a)/12
+            due = a+step/2
+            for frame in frames:
+                if frame.time is None or frame.time-origin<due-.0001:
+                    continue
+                if frame.time-origin>=b:
+                    break
+                aspect = frame.width/frame.height
+                if frame.rotation%180:
+                    aspect = 1/aspect
+                if aspect<1.25:
+                    break
+                samples.append(_seam_evidence(frame))
+                if len(samples)==12:
+                    break
+                due+=step
+            split = _native_split(samples)
+            if split is not None:
+                shot.update(split=split,split_reason="confirmed")
+            elif shot.pop("split",None) is not None:
+                shot.update(framing="fit",focus=None,split_reason="uncertain")
+
+
+def refined(path, segments):
+    """Recheck dividers on the selected source clock, never on the full overview."""
+    result = []
+    for a,b in merged_windows(segments):
+        timeline = analyze(path,start=a,end=b)["shots"]
+        if timeline and b-a<=60:
+            try:
+                _inspect_window(Path(path),timeline)
+            except (OSError,av.error.FFmpegError) as exc:
+                raise ValueError("Unable to verify split screens in this selection.") from exc
+        result.extend(timeline)
+    return dict(shots=result)
 
 
 def best_frames(timeline, limit=8):
@@ -308,6 +435,7 @@ def schedule(timeline,segments):
             result.append(dict(start=a,end=b,framing=mode if mode in fixed else "fit",
                                focus=fixed.get(mode)))
             continue
+        first = len(result)
         cursor = a
         for shot in timeline["shots"]:
             lo,hi = max(a,shot["start"]),min(b,shot["end"])
@@ -317,7 +445,17 @@ def schedule(timeline,segments):
                 result.append(dict(start=lo,end=hi,framing=shot["framing"],focus=shot["focus"]))
                 if "split" in shot:
                     result[-1]["split"] = shot["split"]
+                if "split_reason" in shot:
+                    result[-1]["split_reason"] = shot["split_reason"]
                 cursor = hi
         if cursor<b:
             result.append(dict(start=cursor,end=b,framing="fit",focus=None))
+        # Sampled transitions can land a fraction of a frame after a manual
+        # boundary. Do not flash a different crop or offer an uneditable sliver.
+        if len(result)>first+1 and result[first]["end"]-a<1/24:
+            result.pop(first)
+            result[first]["start"]=a
+        if len(result)>first+1 and b-result[-1]["start"]<1/24:
+            result.pop()
+            result[-1]["end"]=b
     return result

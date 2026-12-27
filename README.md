@@ -27,7 +27,18 @@ Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum 
 
 For **Practice**, put an authorized video in `.studio/practice.mp4`. You can include a matching soundtrack at `.studio/practice.m4a`. Practice projects use the local files and cannot be published. **Published** shows local records and does not continuously sync with Instagram.
 
+### Preview shots before rendering
+
+In **Editing brief**, select **Review shots before rendering** to stop after story selection and dialogue checks. Open **Library** and filter by **Ready to frame**. Each proposed reel has its own **Render this reel** button. Leaving the option off keeps automatic batch rendering.
+
+1. Choose **Preview shots** from the planned reel, or open **Cuts → Preview shots** on an existing editable draft. Studio checks the selected footage locally. Its source player and 9:16 canvas show the crop without titles, captions, background effects or the closing hold.
+2. Select a shot, play or scrub it, and compare both views. Use **Fit** for a wide shot, **Solo** for a centered full-height portrait, or **Stack** for two feeds. **Swap top & bottom** changes their order. Adjust the left panel width with the slider.
+3. Use **Copy order and width** to apply the setting to other unedited automatic shots with similar divider positions. Check those shots before applying. **Undo** reverses a change and **Cancel** leaves the cuts untouched.
+4. **Apply to cuts** updates the form only. Studio splits the affected cut at shot boundaries, leaving the selected audio ranges in place. Choose **Render this reel** or **Save changes**, then review the encoded draft. Approval is separate.
+
 ### Stack two views in a vertical Reel
+
+The first scan uses thumbnails. A second pass checks up to 12 full-resolution samples per selected landscape shot for a steady divider, detail on both sides and crossing boundaries from multi-person grids. An uncertain split stays wide and appears as **Check split** in the preview. This is a geometric check. A very faint divider can still be missed, and an uninterrupted edge in a background can resemble a divider. Check that faces and source text remain visible.
 
 With **Framing → Automatic**, Studio checks each landscape shot for two side-by-side views. It places the narrower view on top, or the left view when both are equal. Other shots keep their usual framing. After rendering, **Inside this cut** reports the count when Studio stacked at least one shot.
 

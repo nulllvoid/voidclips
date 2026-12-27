@@ -47,7 +47,7 @@ const canPublish = () => !!instagramName() && data.instagram.configured===true;
 const page = () => (location.hash.slice(1) || 'studio').split('/');
 const all = () => [...data.projects.flatMap(p=>p.reels.map(r=>({p,r}))), ...data.archive.map(r=>({r}))];
 const find = id => all().find(x=>x.r.id===id);
-const stage = (r,p) => p?.kind==='practice' && r.state==='review'?'Practice':r.state==='review'?'For review':label(r.state);
+const stage = (r,p) => r.state==='planned'?'Ready to frame':p?.kind==='practice' && r.state==='review'?'Practice':r.state==='review'?'For review':label(r.state);
 function notify(s) {
   const el=$('#toast'); el.textContent=s; el.hidden=false; clearTimeout(timer);
   timer=setTimeout(()=>el.hidden=true,4300);
@@ -57,9 +57,9 @@ function error(e){
   if(el){el.textContent=e.message;el.hidden=false;el.scrollIntoView({block:'nearest'});}
   else notify(e.message);
 }
-async function api(path, body) {
+async function api(path, body, signal) {
   const cfg=body ? {method:'POST',headers:{'X-Studio':'1','Content-Type':body instanceof File?'application/octet-stream':'application/json'},body:body instanceof File?body:JSON.stringify(body)}:{};
-  const res=await fetch('/api/'+path,cfg);
+  const res=await fetch('/api/'+path,{...cfg,signal});
   const obj=await res.json();
   if (!res.ok) throw Error(obj.error||'Studio could not finish that action.');
   return obj;
@@ -136,6 +136,7 @@ function studio(){
       <label>Speech language<select id="language"><option value="auto">Detect and translate to English</option><option value="en">English</option><option value="hi">Hindi or Hinglish to English</option></select></label>
       <label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label>
       <label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label>
+      <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="previewFirst">Review shots before rendering. Choose which reels to render in Library.</label>
       <label class="tick" id="frameChoice"><input type="checkbox" id="shareFrames">Share up to 24 sample frames with ChatGPT to guide visual selection.</label>
     </div>
     <div id="appearance" hidden>${styleControls()}</div>
@@ -152,7 +153,7 @@ function studio(){
 function describeOptions(){
   const form=$('#new');
   if(!form)return;
-  const edited=Boolean($('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||
+  const edited=Boolean($('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||$('#previewFirst')?.checked||
     (sourceKind!=='practice'&&$('#credit').value.trim()));
   const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||
     ['#topic','#styleKind','#layout'].some(k=>$(k).value!=='auto'));
@@ -174,7 +175,7 @@ function choose(kind){
   describeOptions();
 }
 const shelf={query:'',state:'all',order:'recent',layout:'grid'};
-const filters={all:'All statuses',review:'For review',approved:'Approved',published:'Published',
+const filters={all:'All statuses',planned:'Ready to frame',review:'For review',approved:'Approved',published:'Published',
   busy:'In progress',attention:'Needs attention',practice:'Practice'};
 function reelStatus(r,p){
   if(r.state==='review'&&p?.kind==='practice')return 'practice';
@@ -398,6 +399,7 @@ function cutChecks(p,r){
     <div class="checkFacts small">
       ${Number.isInteger(q.stacked_shots)&&q.stacked_shots>0?`<span>${q.stacked_shots} shot${q.stacked_shots===1?'':'s'} stacked vertically</span>`:''}
       <span>Audio checked against the cut</span>
+      ${q.framing_version===2?'<span>Framing v2</span>':''}
       <span>${q.shown} of ${q.words} words highlighted</span>
       ${q.retimed?`<span>${q.retimed} word timings adjusted</span>`:''}
       ${corrected?`<span>${corrected} caption words added or removed</span>`:''}
@@ -413,7 +415,7 @@ function editBar(p,r){
   return `<div class="editBar">
     <div class="editActions">
       <div class="tools">
-        <button class="btn dark" type="submit" id="save" ${r.state!=='failed'?'disabled':''}>${r.state==='failed'?'Retry render':'Save changes'}</button>
+        <button class="btn ${r.state==='planned'?'primary':'dark'}" type="submit" id="save" ${['failed','planned'].includes(r.state)?'':'disabled'}>${r.state==='planned'?'Render this reel':r.state==='failed'?'Retry render':'Save changes'}</button>
         ${r.state==='review'?'<button class="btn light" type="submit" id="rerender" title="Re-render with latest mix">Re-render</button>':''}
         ${reviewable?btn('approve',live?'Approve & publish':'Approve & export','btn primary'):''}
         <span id="changes" class="small muted" role="status"></span>
@@ -462,6 +464,9 @@ function editor(p,r){
   return `<form id="edit" class="stack">
     ${editBar(p,r)}
     <div class="editPane stack" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview">
+    ${r.state==='planned'?`<section class="panel stack"><h3>Check your framing</h3>
+      <p>Play the source and adjust individual shots before creating the MP4. Only this reel will render.</p>
+      <div class="tools">${btn('framing',icon('film',16)+'Preview shots','btn light')}</div></section>`:''}
     ${cutChecks(p,r)}
     <section class="panel"><div class="row"><h3>Story</h3>${Number.isFinite(f.score)?`<span class="badge">Story score ${f.score}/100</span>`:''}</div>
       ${f.reason?`<p class="small">${esc(f.reason)}</p>`:''}
@@ -474,6 +479,7 @@ function editor(p,r){
     <div class="editPane stack" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" hidden>
     <section class="panel">
       <div class="row"><h3>Source cuts</h3><span id="length" class="badge"></span></div>
+      <div class="tools">${btn('framing',icon('film',16)+'Preview shots','btn light')}<span class="small muted">Compare the source and 9:16 crop before rendering.</span></div>
       <p class="small">Start and end times in seconds. Up to 54 seconds of footage plus an optional closing card. Source length ${p.duration.toFixed(2)}s.</p>
       <p class="small">Set Crop to <strong>Auto</strong> to stack detected side-by-side views. Choose which side goes on top or select <strong>Full-height solo</strong> to center one speaker.</p>
       <div id="cuts">${f.segments.map(cut).join('')}</div>
@@ -524,7 +530,7 @@ function review(id){
   if(!current?.p){location.hash='library';return;}
   const {r,p}=current;
   const waiting=p.activity||['rendering','queued','posting'].includes(r.state);
-  const editing=['failed','review'].includes(r.state);
+  const editing=['planned','failed','review'].includes(r.state);
   const title=waiting?(['posting','queued'].includes(r.state)?'Publishing Reel':'Preparing Reel'):r.plan?.title||'Untitled Reel';
   const feedback=!waiting&&r.video&&['review','approved','published'].includes(r.state);
   const styleName=feedback&&data.styles?.profiles?.[r.plan?.style_kind||p.style?.kind]?.label;
@@ -545,7 +551,10 @@ function review(id){
     <div class="split reviewSplit"><aside class="watch" aria-label="Reel preview">
     ${r.video&&r.state!=='rendering'?`<video controls playsinline preload="metadata" aria-label="Reel preview" poster="${esc(r.poster)}" src="${esc(r.video)}"></video>
      <div class="row"><span class="small">1080 × 1920 · ${dur(r.duration)}</span>
-     <a class="btn light" href="${esc(r.video)}?download" download>Download MP4</a></div>`:'<p>Preview available after rendering</p>'}
+     <a class="btn light" href="${esc(r.video)}?download" download>Download MP4</a></div>`:r.state==='planned'&&!waiting?
+      `<p>Source footage</p><video class="source" controls playsinline preload="metadata" aria-label="First source cut"
+        src="/media/${esc(p.id)}/source.mp4#t=${Number(r.plan.segments[0].start)},${Number(r.plan.segments[0].end)}"></video>
+      <span class="small">First proposed cut. Preview shots to check the entire selection.</span>`:'<p>Preview available after rendering</p>'}
     </aside><div class="stack reviewBody">
       <p id="error" role="alert" class="fail" ${r.error?'':'hidden'}>${esc(r.error)}</p>
       ${waiting?job(p)||'<p class="hint">Progress will update automatically.</p>':editing?(p.kind==='practice'?'<div class="hint">Practice edit · You can adjust and download this Reel. Publishing is disabled.</div>':'')+editor(p,r):approved(p,r)}
@@ -650,6 +659,7 @@ async function create(form){
   fields.style_reference=$('#styleReference').value;
   fields.use_preferences=$('#usePreferences').checked;
   fields.share_frames=$('#shareFrames').checked;
+  fields.preview_first=$('#previewFirst')?.checked===true;
   try{
     b.disabled=true;
     form.inert=true;
@@ -669,7 +679,7 @@ async function create(form){
       choose(sourceKind);chooseStyle();
     }
     await refresh();
-    notify('Project added to the queue');
+    notify(fields.preview_first?'Project added. Choose Ready to frame in Library when planning finishes.':'Project added to the queue');
   }finally{
     form.inert=false;form.removeAttribute('aria-busy');
     b.disabled=false;b.innerHTML=old;
@@ -734,6 +744,7 @@ async function act(action,button){
     return;
   }
   const {r,p}=current;
+  if(op==='framing')return reviewFraming();
   if(op==='moment'){
     const player=$('.watch video');
     player.currentTime=r.checks.keyframes[i].time;

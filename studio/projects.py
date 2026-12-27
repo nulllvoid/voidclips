@@ -7,6 +7,7 @@ import threading
 import time
 import traceback
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from . import instagram, source, delivery, styles, vertical
 from .source import ROOT
@@ -16,6 +17,7 @@ JOBS=DATA/'projects'
 INBOX=DATA/'inbox'
 EXPORTS=ROOT/'Exports'
 LOCK=threading.RLock()
+PREVIEW=threading.BoundedSemaphore(1)
 tasks=concurrent.futures.ThreadPoolExecutor(max_workers=1,thread_name_prefix='studio')
 posts=concurrent.futures.ThreadPoolExecutor(max_workers=1,thread_name_prefix='publish')
 active={}
@@ -130,6 +132,8 @@ def create(data):
               credit=str(data.get('credit',''))[:70],url='',duration=0)
     if data.get('share_frames') is True:
         meta['share_frames']=True
+    if data.get('preview_first') is True:
+        meta['preview_first']=True
     if kind=='youtube':
         code=source.youtube_id(data.get('url'))
         if data.get('authorized') is not True:
@@ -276,7 +280,13 @@ def process(pid,report):
                     'Rendering' if fraction<.95 else 'Verifying sound and picture')
             report(f"{action} · {i+1} of {len(p['reels'])}",.63+.37*(i+fraction)/len(p['reels']))
         try:
-            encode(p,r,words,step)
+            if p.get('preview_first'):
+                # Finish speech boundaries before showing a plan. Rendering a
+                # reviewed plan must never move its user-inspected cut points.
+                _prepare_speech(p,r,words,lambda v:step(.23*v))
+                r['state']='planned'
+            else:
+                encode(p,r,words,step)
         except Exception as e:
             traceback.print_exc()
             r.update(state='failed',error=str(e)[:400])
@@ -285,40 +295,100 @@ def process(pid,report):
     save(p)
 
 
+def _prepare_speech(p,r,words,progress):
+    from . import alignment, finishing
+    from .subtitles import normalize
+    folder=JOBS/p['id']
+    track=folder/(r['id']+'-'+str(r['rev'])+'.words.json')
+    words=normalize(words,p.get('title',''))
+    old=r['plan']['segments']
+    metadata={}
+    aligned=alignment.align(folder/'source.mp4',words,old,p.get('language','auto'),
+                            progress=progress,report=metadata)
+    aligned=normalize(aligned,p.get('title',''))
+    if r['rev']==1:
+        scan=read(folder/'shots.json') if (folder/'shots.json').is_file() else dict(shots=[])
+        reserved=[s for item in p['reels'] if item!=r for s in item['plan']['segments']]
+        new,warnings=finishing.boundaries(old,words,aligned,p['duration'],scan,reserved=reserved)
+        r['plan']['segments']=new
+        metadata['adjustments']=sum(c!=d for c,d in zip(old,new))
+        metadata['warnings'].extend(warnings)
+    write(track,aligned)
+    r['track']='/media/'+p['id']+'/'+track.name
+    return aligned,metadata
+
+
+@lru_cache(maxsize=12)
+def _scan_windows(media,mtime,size,windows):
+    """Reuse measurements across crop-only changes. Never cache decoded media."""
+    from . import shots
+    return shots.refined(media,[dict(start=a,end=b) for a,b in windows])
+
+
+def _scan(media,cuts):
+    # Splitting for a crop fix should not change the sampled source windows.
+    from . import shots
+    stat=media.stat()
+    return _scan_windows(media,stat.st_mtime_ns,stat.st_size,tuple(shots.merged_windows(cuts)))
+
+
+def preview_framing(data):
+    """Read-only source-time suggestions. Never enqueue an edit or hold the project lock while decoding."""
+    from . import shots
+    pid=key(data['id'])
+    def check():
+        p=load(pid)
+        r=reel(p,data['rid'])
+        if not r or type(data['rev']) is not int or r['rev']!=data['rev']:
+            raise ValueError('This draft changed. Refresh before continuing.')
+        if pid in active or has_busy(p) or r['state'] not in ('planned','review','failed'):
+            raise ValueError('Open a draft for editing after the current job finishes.')
+        return p
+    with LOCK:
+        p=check()
+        cuts=_clean_cuts(data['segments'],p['duration'])
+    if not PREVIEW.acquire(blocking=False):
+        raise ValueError('A framing preview is already being prepared. Try again shortly.')
+    try:
+        scan=_scan(JOBS/pid/'source.mp4',cuts)
+        if not scan['shots']:
+            raise ValueError('No source frames found. Check the selected times.')
+        rows=[]
+        for i,cut in enumerate(cuts):
+            # Retain individual suggestions even for a cut with a manual crop.
+            auto=dict(start=cut['start'],end=cut['end'])
+            rows.extend(dict(shot,cut=i) for shot in shots.schedule(scan,[auto]))
+        with LOCK:check()
+        return dict(shots=rows)
+    finally:
+        PREVIEW.release()
+
+
 def encode(p,r,words,progress):
     from .render import render
     from .subtitles import apply, normalize
     folder=JOBS/p['id']
     filename=r['id']+'-'+str(r['rev'])
     video=folder/(filename+'.mp4')
-    words=normalize(words,p.get('title',''))
     plan=r['plan']
     auto=r.get('auto_edit')
     metadata={}
     if auto:
-        from . import alignment, finishing, shots
+        from . import finishing
         media=folder/'source.mp4'
-        scan=read(folder/'shots.json') if (folder/'shots.json').is_file() else dict(shots=[])
-        track=folder/(filename+'.words.json')
-        old=plan['segments']
         progress(0.)
-        aligned=alignment.align(media,words,old,p.get('language','auto'),
-                                progress=lambda v:progress(.22*v),report=metadata)
-        aligned=normalize(aligned,p.get('title',''))
-        if r['rev']==1:
-            reserved=[s for item in p['reels'] if item!=r for s in item['plan']['segments']]
-            new,warnings=finishing.boundaries(old,words,aligned,p['duration'],scan,reserved=reserved)
-            plan['segments']=new
-            metadata['adjustments']=sum(c!=d for c,d in zip(old,new))
-            metadata['warnings'].extend(warnings)
-        if p['duration']>750 or scan.get('split_version') != shots.SPLIT_VERSION or not scan['shots']:
-            try:
-                scan = shots.selected(media, plan['segments'])
-            except ValueError:
-                # Keep the cached framing if a selected window has no usable samples.
-                metadata['warnings'].append('Could not check for split screens. Review the framing.')
+        aligned,metadata=_prepare_speech(p,r,words,lambda v:progress(.22*v))
+        try:
+            scan=_scan(media,plan['segments'])
+        except ValueError:
+            scan=read(folder/'shots.json') if (folder/'shots.json').is_file() else dict(shots=[])
+            # Keep the cached focus but never promote an unverified thumbnail
+            # edge to a stack when the full-resolution check was unavailable.
+            for shot in scan['shots']:
+                if shot.pop('split',None) is not None:
+                    shot.update(framing='fit',focus=None)
+            metadata['warnings'].append('Could not check for split screens. Review the framing.')
         decisions=finishing.decisions(plan,scan,aligned if not plan.get('subtitle_edits') else ())
-        write(track,aligned)
         words=aligned
         plan={**plan,'_shots':decisions['schedule'],'_reveal':True,'_cover':decisions['cover'],
               '_hold_at':decisions['hold']}
@@ -326,6 +396,20 @@ def encode(p,r,words,progress):
             metadata['held_picture']=round(plan['segments'][-1]['end']-decisions['hold'],3)
         metadata['shots']=len(decisions['schedule'])
         metadata['keyframes']=decisions['keys']
+        metadata['framing_version']=2
+        if plan.get('framing','auto')=='auto' and any(
+                s.get('split_reason')=='uncertain' for s in decisions['schedule']):
+            metadata['warnings'].append('Possible split screen kept wide. Check the shot preview under Cuts.')
+    else:
+        words=normalize(words,p.get('title',''))
+        # Older projects lack the automatic editing pass. Keep their existing
+        # dialogue and title treatment while honoring newly previewed crops.
+        from . import finishing
+        try:
+            scan=_scan(folder/'source.mp4',plan['segments'])
+            plan={**plan,'_shots':finishing.decisions(plan,scan)['schedule']}
+        except ValueError:
+            pass
     result=render(folder/'source.mp4',words,apply(words,plan),video,
                   (lambda v:progress(.25+.70*v)) if auto else progress)
     streams,d=source.probe(video)
@@ -375,10 +459,16 @@ def clean_plan(data,p):
     if data.get('framing') not in ('auto','left','center','right','fit') or not re.fullmatch('#[0-9a-fA-F]{6}',data.get('accent','')):
         raise ValueError('Invalid framing or color.')
     plan.update(framing=data['framing'],accent=data['accent'])
+    return dict(plan,segments=_clean_cuts(data.get('segments',[]),p['duration']))
+
+
+def _clean_cuts(segments,duration):
+    if not isinstance(segments,list) or not 1<=len(segments)<=60:
+        raise ValueError('Choose between 1 and 60 cuts.')
     cuts=[]
-    for c in data.get('segments',[]):
+    for c in segments:
         a,b=float(c['start']),float(c['end'])
-        if not 0<=a<b<=p['duration']+.05 or b-a<.2: raise ValueError('Check the start and end of each cut.')
+        if not 0<=a<b<=duration+.05 or b-a<.2-1e-8: raise ValueError('Check the start and end of each cut.')
         cuts.append(dict(start=a,end=b))
         if c.get('framing'):
             if c['framing'] not in ('auto','left','center','right','fit','panel','portrait',*vertical.STACK_MODES):
@@ -390,9 +480,9 @@ def clean_plan(data,p):
                     type(split) not in (int,float) or not .25 <= split <= .75):
                 raise ValueError('Choose a left panel width between 25% and 75% for a stacked cut.')
             cuts[-1]['split_fraction'] = split
-    if not 1<=len(cuts)<=60 or sum(c['end']-c['start'] for c in cuts)>54.001:
+    if sum(c['end']-c['start'] for c in cuts)>54.001:
         raise ValueError('Select up to 54 seconds of speech. Studio reserves the last seconds for your closing line.')
-    return dict(plan,segments=cuts)
+    return cuts
 
 
 def publication_failure(p,r,exc):
@@ -537,10 +627,10 @@ def action(d):
         if not r or type(d.get('rev')) is not int or d['rev']!=r['rev']:
             raise ValueError('This draft changed. Refresh before continuing.')
         state=r['state']
-        if op=='edit' and state in ('review','failed','approved'):
+        if op=='edit' and state in ('planned','review','failed','approved'):
             plan=clean_plan(d['plan'],p)
             previous={'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,**r['plan']}
-            rerender=state=='failed' or d.get('rerender') is True or any(
+            rerender=state in ('failed','planned') or d.get('rerender') is True or any(
                 previous.get(k)!=v for k,v in plan.items() if k not in ['caption','title'])
             r['plan'].update(plan)
             r.update(state='rendering' if rerender else 'review',error='',rev=r['rev']+1)

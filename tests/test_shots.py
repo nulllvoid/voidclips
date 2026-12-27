@@ -115,6 +115,14 @@ class ShotTests(TestCase):
         self.assertEqual([s["framing"] for s in choices],["left","fit","left","right","fit"])
         self.assertEqual(choices[0]["focus"],.255)
 
+    def test_subframe_fragment_at_cut_does_not_flash_or_block_a_crop_override(self):
+        scan=dict(shots=[dict(start=0,end=1.007,framing='fit',focus=None),
+                         dict(start=1.007,end=2.99,framing='fit',focus=None,split=.35),
+                         dict(start=2.99,end=5,framing='fit',focus=None)])
+        result=shots.schedule(scan,[dict(start=0,end=1),dict(start=1,end=3),dict(start=3,end=4)])
+        self.assertEqual([(s['start'],s['end'],s.get('split')) for s in result],
+                         [(0,1,None),(1,3,.35),(3,4,None)])
+
     def test_invalid_or_empty_input(self):
         with self.assertRaises(ValueError):
             shots.analyze(self.path)

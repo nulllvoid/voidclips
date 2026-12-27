@@ -10,6 +10,49 @@ publish = db.instagram.publish
 
 
 class StudioWorkflow(unittest.TestCase):
+    def test_optional_review_before_first_render(self):
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.multiple(db,DATA=root,JOBS=root/'jobs',INBOX=root/'inbox',
+                                         EXPORTS=root/'exports',ARCHIVE=[],active={}))
+        jobs=self.enterContext(patch.object(db,'enqueue'))
+        self.enterContext(patch.object(editor,'chatgpt_ready',return_value=True))
+        self.enterContext(patch.object(db.instagram,'publish',side_effect=AssertionError('No publishing')))
+        db.startup()
+        sample=db.DATA/'practice.mp4'
+        result=source.command([source.FF,'-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24',
+            '-f','lavfi','-i','sine=frequency=440','-t','4','-c:v','libx264','-c:a','aac',sample])
+        self.assertEqual(result.returncode,0,result.stderr)
+        pid=db.create(dict(kind='practice',count=1,preview_first=True))
+        words=[dict(start=0,end=1.5,text='What casts a shadow?'),
+               dict(start=1.6,end=3.8,text='An object blocks the light.')]
+        story=dict(title='Shadows',hook='What casts a shadow?',takeaway='An object blocks the light.',score=80,
+                   reason='One clear answer.',caption='Light and shade. #Light',sentences=[0,1])
+        with patch.object(source,'transcribe',return_value=words), patch.object(editor,'_ask',return_value=[story]), \
+                patch.object(db,'encode',side_effect=AssertionError('Preview must not render')):
+            db.process(pid,lambda *_:None)
+        p=db.load(pid)
+        r=p['reels'][0]
+        self.assertEqual(r['state'],'planned',r.get('error'))
+        self.assertNotIn('video',r)
+        self.assertTrue((db.JOBS/pid/(r['id']+'-1.words.json')).exists())
+        key=dict(id=pid,rid=r['id'],rev=1)
+        with self.assertRaises(ValueError):
+            db.action(dict(key,op='approve',rights=True,publish=True))
+        shots=db.preview_framing(dict(key,segments=r['plan']['segments']))['shots']
+        self.assertTrue(shots)
+        self.assertEqual(shots[0]['start'],r['plan']['segments'][0]['start'])
+        jobs.reset_mock()
+        db.action(dict(key,op='edit',plan=r['plan']))
+        jobs.assert_called_once_with(pid,db.redo,r['id'])
+        db.redo(pid,lambda *_:None,r['id'])
+        rendered=db.load(pid)['reels'][0]
+        self.assertEqual(rendered['state'],'review')
+        self.assertEqual(rendered['rev'],2)
+        self.assertEqual(rendered['checks']['framing_version'],2)
+        self.assertEqual(rendered['plan']['segments'],r['plan']['segments'])
+        self.assertFalse(list(db.EXPORTS.iterdir()))
+        db.instagram.publish.assert_not_called()
+
     def test_link_to_approved_export(self):
         self.enterContext(patch.object(db.instagram, "USERNAME", "example_creator"))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

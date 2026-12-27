@@ -96,7 +96,7 @@ def _timeline(segments, duration):
     cuts, seconds = [], 0.0
     for item in segments:
         a, b = float(item["start"]), float(item["end"])
-        if not 0 <= a < b <= duration + .12 or b-a < .2:
+        if not 0 <= a < b <= duration + .12 or b-a < .2-1e-8:
             raise ValueError(f"Invalid source selection {a:g}–{b:g} s, video is {duration:.2f} s.")
         first = round(seconds * FPS)
         seconds += b-a

@@ -104,6 +104,7 @@ async function creatorChecks(){
   const url=field('url','https://youtu.be/abcdefghijk');
   url.closest=s=>s==='#new'?form:null;
   const rights=field('rights'),frames=field('shareFrames'),policy=field('imagePolicy');
+  field('previewFirst').checked=true;
   const video=field('video'),audio=field('audio');
   field('focus');field('language','auto');field('count','3');field('error');
   field('credit').parentElement={};
@@ -150,6 +151,7 @@ async function creatorChecks(){
     await run('create')(form);
     assert.deepEqual(requests.map(([k])=>k),['file','create']);
     assert.equal(requests[1][1].kind,'local');
+    assert.equal(requests[1][1].preview_first,true);
     assert.equal(requests[1][1].video,'file-key');
     assert.ok(!('url' in requests[1][1])&&!('authorized' in requests[1][1]));
     assert.equal(form.inert,false);
@@ -306,6 +308,11 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   assert.match(run("approved({}, {plan:{},state:'approved',approval:{}})"),/data-do="publish"/);
   assert.doesNotMatch(run("editor({duration:10,kind:'practice'},current.r)"),/data-do="approve"/);
   assert.match(run("editor(current.p,current.r)"),/Review timed phrases/);
+  const planned=run("editor(current.p,{...current.r,state:'planned'})");
+  assert.match(planned,/data-do="framing"/);
+  assert.match(planned,/id="save"\s*>Render this reel/);
+  assert.doesNotMatch(planned,/data-do="approve"|id="rerender"/);
+  assert.match(run("editor(current.p,current.r)"),/Preview shots/);
   // New and legacy crops round-trip without changing other cuts or any timings.
   for(const mode of ['', 'auto','stack','stack_reverse','portrait','fit','panel','center','left','right']){
     const html=run(`cut({start:1,end:3,framing:'${mode}'},0)`);
@@ -427,5 +434,105 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   await editorChecks();
   await creatorChecks();
   await recoveryChecks();
+  await framingChecks();
   console.log('Offline Studio UI checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Independent playback and dialog fakes keep framing tests offline, including planned drafts.
+async function framingChecks(){
+  const source=readFileSync('studio/static/framing.js','utf8');
+  const shots=[
+    {cut:0,start:9,end:10,framing:'center',focus:.5,split:.35,split_reason:'confirmed'},
+    {cut:0,start:10,end:11,framing:'fit',focus:null,split_reason:'uncertain'},
+    {cut:0,start:11,end:12,framing:'fit',focus:null,split:.36,split_reason:'confirmed'},
+    {cut:1,start:9,end:10,framing:'fit',focus:null,split:.35,split_reason:'confirmed'}
+  ];
+  const manual={start:9,end:10,framing:'stack_reverse',split_fraction:.42};
+  const cuts=[{start:9,end:12},manual],swap={framing:'stack_reverse',split_fraction:.35};
+  const elements={},cards=[],frames=[],requests=[],applied=[];
+  const el=()=>record({classList:{toggle(){},remove(){}},style:{setProperty(){}},scrollIntoView(){}});
+  const select=k=>k==='.watch video'?null:(elements[k]??=el());
+  const controls=['auto','fit','portrait','stack','swap'].map(frame=>record({dataset:{frame}}));
+  const context={canvas:{width:432,height:768},setTransform(){},clearRect(){},fillRect(){},
+    drawImage(video,...args){frames.push(args);}};
+  const video=elements['.frameMedia video']={videoWidth:1920,videoHeight:1080,readyState:0,style:{},isConnected:true,
+    currentTime:0,pause(){},load(){},removeAttribute(){}};
+  select('.frameShots').append=item=>cards.push(item);
+  select('.framePreview canvas').getContext=()=>context;
+  select('#frameLoading').isConnected=true;
+  const dialog={...events(),open:true,close(){this.open=false;}};
+  const fixture=vm.createContext({
+    AbortController,cancelAnimationFrame(){},document:{createElement:el},modal:dialog,
+    current:{p:{id:'project'},r:{id:'draft',rev:3,state:'planned',plan:{layout:'standard'}}},
+    esc:run('esc'),stackedCrop:run('stackedCrop'),cropChoices:run('cropChoices'),
+    $:select,$$:()=>controls,segments:()=>cuts,refreshCuts:v=>applied.push(v),
+    showDialog(){dialog.open=true;},api:async(path,body,signal)=>{requests.push({path,body,signal});return {shots};}
+  });
+  vm.runInContext(source,fixture);
+  const {framingCuts,framingMatches,framingView,reviewFraming}=fixture;
+  const plain=v=>JSON.parse(JSON.stringify(v));
+  const fit={framing:'fit'};
+  assert.deepEqual(plain(framingCuts(cuts,shots,new Map())),cuts);
+  assert.deepEqual(plain(framingCuts(cuts,shots,new Map([[0,swap],[1,swap]]))),[
+    {start:9,end:11,...swap},{start:11,end:12},manual
+  ]);
+  assert.deepEqual(plain(framingCuts([{...manual,end:12}],shots,new Map([[1,fit]]))),[
+    manual,{start:10,end:11,...fit},{...manual,start:11,end:12}
+  ]);
+  assert.throws(()=>framingCuts(cuts,[{cut:0,start:9.1,end:11}],new Map([[0,fit]])),/0\.2 seconds/);
+  assert.equal(framingCuts(cuts,[{cut:0,start:9.2,end:11}],new Map([[0,fit]])).length,4);
+  assert.throws(()=>framingCuts(Array(60).fill({start:9,end:12}),shots,new Map([[0,fit]])),/60 cuts/);
+  assert.deepEqual([...framingMatches(shots,cuts,new Map(),0,'auto')],[2]);
+  assert.deepEqual([...framingMatches(shots,cuts,new Map([[2,fit]]),0,'auto')],[]);
+  assert.deepEqual([...framingMatches(shots,cuts,new Map(),0,'center')],[]);
+  assert.equal(framingView(shots[0],{},'fit').mode,'fit');
+  assert.equal(framingView(shots[0],manual,'auto').split,.42);
+  assert.equal(framingView({...shots[0],split:.65},{framing:'auto'},'fit').mode,'stack_reverse');
+  assert.equal(framingView(shots[1],{},'auto').mode,'fit');
+  assert.equal(framingView({framing:'left',focus:.3},{},'auto','fitness').mode,'fit');
+  // Closing before the check finishes cannot open a stale preview or modify any cut.
+  const pending=reviewFraming();
+  dialog.close();
+  await dialog.fire('close');
+  await pending;
+  assert.ok(requests[0].signal.aborted);
+  assert.equal(cards.length,0);
+  await reviewFraming();
+  assert.deepEqual(plain(requests[1].body),{id:'project',rid:'draft',rev:3,segments:cuts});
+  assert.equal(requests[1].path,'framing');
+  assert.equal(video.src,'/media/project/source.mp4');
+  assert.equal(video.style.visibility,'hidden');
+  video.readyState=1;
+  video.onloadedmetadata();
+  assert.equal(video.currentTime,9);
+  video.readyState=2;
+  video.onseeked();
+  assert.equal(video.style.visibility,'visible');
+  assert.equal(cards.length,4);
+  assert.equal(select('#frameApply').disabled,true);
+  assert.ok(frames.at(-2)[0]<1920*.35&&frames.at(-1)[0]>1920*.35);
+  controls[4].onclick();
+  assert.match(select('#frameStatus').textContent,/Render this reel/);
+  assert.ok(frames.at(-2)[0]>1920*.35&&frames.at(-1)[0]<1920*.35);
+  select('#frameUndo').onclick();
+  assert.equal(select('#frameApply').disabled,true);
+  cards[1].onclick();
+  assert.equal(video.currentTime,10);
+  assert.match(select('#frameHint').textContent,/Possible split/);
+  controls[2].onclick();
+  assert.deepEqual(frames.at(-1).slice(4),[0,0,1080,1920]);
+  select('#frameUndo').onclick();
+  cards[0].onclick();
+  controls[4].onclick();
+  select('#frameSplit').valueAsNumber=35.5;
+  select('#frameSplit').oninput();
+  select('#frameReuse').onclick();
+  assert.equal(applied.length,0);
+  select('#frameApply').onclick();
+  const changed={...swap,split_fraction:.355};
+  assert.deepEqual(plain(applied),[[
+    {start:9,end:10,...changed},{start:10,end:11},{start:11,end:12,...changed},manual
+  ]]);
+  assert.equal(dialog.open,false);
+  assert.equal(requests.length,2,'Framing must not save or publish.');
+}

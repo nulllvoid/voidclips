@@ -11,7 +11,7 @@ from threading import Thread
 from unittest import TestCase
 from unittest.mock import patch
 
-from studio import projects as db, server, handoff
+from studio import projects as db, server, handoff, shots
 
 
 class Workspace(TestCase):
@@ -253,6 +253,59 @@ class LoopbackTests(Workspace):
             conn.request(method, path or self.url, body, headers)
             response = conn.getresponse()
             return response.status, response.headers, response.read()
+
+    def test_framing_preview_is_local_read_only_and_preserves_cut_order(self):
+        self.assertEqual(self.request(path='/framing.js')[0],200)
+        folder=db.JOBS/self.pid
+        media=folder/'source.mp4'
+        media.write_bytes(b"preview fixture")
+        before=(folder/'project.json').read_bytes()
+        cuts=[dict(start=3,end=4),dict(start=1,end=3,framing='fit'),dict(start=1,end=2)]
+        data=dict(id=self.pid,rid=self.rid,rev=1,segments=cuts)
+        headers={'X-Studio':'1','Content-Type':'application/json','Origin':self.origin}
+        def preview(**changes):
+            return self.request('POST','/api/framing',json.dumps({**data,**changes}),**headers)
+        sample=dict(shots=[dict(start=1,end=2,framing='fit',focus=None,split=.3542,
+                               split_reason='confirmed'),
+                           dict(start=2,end=4,framing='fit',focus=None,split_reason='uncertain')])
+        with patch.object(shots,'refined',return_value=sample) as scan:
+            self.assertEqual(self.request('POST','/api/framing',json.dumps(data))[0],403)
+            for bad in [dict(rev=2),dict(id='../jobs'),dict(segments=[]),
+                        dict(segments=[dict(start=1,end=70)]),dict(segments=[dict(start=2,end=1)])]:
+                self.assertEqual(preview(**bad)[0],400)
+            scan.assert_not_called()
+            status,_,raw=preview()
+            self.assertEqual(status,200,raw)
+            rows=json.loads(raw)['shots']
+            self.assertEqual([(s['cut'],s['start'],s['end']) for s in rows],
+                             [(0,3,4),(1,1,2),(1,2,3),(2,1,2)])
+            self.assertEqual(rows[0]['split_reason'],'uncertain')
+            self.assertEqual(rows[1]['split'],.3542)
+            self.assertEqual(rows[-1]['split_reason'],'confirmed')
+            self.assertEqual(preview(segments=[dict(start=1,end=4)])[0],200)
+            scan.assert_called_once_with(media,[dict(start=1,end=4)])
+            media.write_bytes(b'new version of fixture')
+            self.assertEqual(preview()[0],200)
+            self.assertEqual(scan.call_count,2)
+        self.assertEqual((folder/'project.json').read_bytes(),before)
+        self.enqueue.assert_not_called()
+        self.assertFalse(list(db.EXPORTS.iterdir()))
+
+    def test_preview_refuses_stale_result_and_releases_slot_after_failure(self):
+        folder=db.JOBS/self.pid
+        (folder/'source.mp4').write_bytes(b"mock source")
+        args=dict(id=self.pid,rid=self.rid,rev=1,segments=self.plan['segments'])
+        def change_revision(*_):
+            self.record['rev']=2
+            db.save(self.project)
+            return dict(shots=[dict(start=1,end=29,framing='fit',focus=None)])
+        with patch.object(shots,'refined',side_effect=ValueError('No frames')):
+            with self.assertRaisesRegex(ValueError,'No frames'):
+                db.preview_framing(args)
+        with patch.object(shots,'refined',side_effect=change_revision):
+            with self.assertRaisesRegex(ValueError,'changed'):
+                db.preview_framing(args)
+        self.enqueue.assert_not_called()
 
     def test_media_range_and_head(self):
         status, headers, body = self.request(Range="bytes=2-4")
