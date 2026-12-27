@@ -99,7 +99,12 @@ def find(data):
         raise ValueError("Open an editable action draft to find highlights.")
     scan = db.read(db.JOBS / p["id"] / "shots.json")
     reserved=[c for other in p["reels"] if other!=r for c in other["plan"]["segments"]]
-    matches=plans(scan,str(data.get("focus",""))[:350],6,reserved,allow_empty=True)
+    focus=str(data.get("focus",""))[:350]
+    if p.get("pipeline")=="clipstudio":
+        from .cliprank import visual
+        matches=visual(scan,6,p["min_seconds"],p["max_seconds"],focus,reserved)
+    else:
+        matches=plans(scan,focus,6,reserved,allow_empty=True)
     current=[(c["start"],c["end"]) for c in r["plan"]["segments"]]
     return dict(matches=[m for m in matches if [(c["start"],c["end"]) for c in m["segments"]]!=current])
 

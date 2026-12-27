@@ -133,7 +133,12 @@ def create(data):
               title=str(data.get('title') or 'New video')[:120],
               focus=str(data.get('focus',''))[:350],count=count,state='working',reels=[],error='',
               credit=str(data.get('credit',''))[:70],url='',duration=0)
-    if data.get('action_mode') is True:
+    if data.get('pipeline','studio')=='clipstudio':
+        from . import clipstudio
+        meta.update(clipstudio.options(data))
+    elif data.get('pipeline','studio')!='studio':
+        raise ValueError('Choose Studio or ClipStudio.')
+    elif data.get('action_mode') is True:
         meta.update(action_mode=True)
     elif data.get('share_frames') is True:
         meta['share_frames']=True
@@ -204,7 +209,8 @@ def process(pid,report):
     media=folder/'source.mp4'
     transcript=folder/'words.json'
     action_mode=p.get('action_mode',False)
-    if not action_mode and not p['reels'] and not editor.chatgpt_ready():
+    use_clipstudio=p.get('pipeline')=='clipstudio'
+    if not use_clipstudio and not action_mode and not p['reels'] and not editor.chatgpt_ready():
         raise ValueError('ChatGPT sign-in required. Run codex login and choose ChatGPT, then resume.')
     if not media.exists():
         report('Preparing video',.03)
@@ -235,18 +241,28 @@ def process(pid,report):
         _,p['duration']=source.probe(media)
         if p['kind']=='local':p['source_digest']=digest(media)
         save(p)
+    if use_clipstudio and p['duration']<p['min_seconds']:
+        raise ValueError('This video is shorter than the minimum clip length. Choose a shorter minimum.')
     if action_mode and not transcript.exists():write(transcript,[])
     if not transcript.exists():
         report('Transcribing on this PC',.15)
         original=[]
-        words=source.transcribe(media,p['duration'],lambda x:report('Transcribing on this PC',.15+.25*x),
-                                language=p.get('language','auto'),original=original)
+        try:
+            words=source.transcribe(media,p['duration'],lambda x:report('Transcribing on this PC',.15+.25*x),
+                                    language=p.get('language','auto'),original=original)
+        except source.NoSpeech:
+            if not use_clipstudio or p['clip_mode']!='auto':raise
+            words=[]
+            original=[]
         if original:
             write(folder/'original.json',original)
         from .subtitles import normalize
         words=normalize(words,p['title'])
         write(transcript,words)
     else:words=read(transcript)
+    if use_clipstudio and p['clip_mode']=='auto' and not words:
+        action_mode=True
+        p.update(action_mode=True,share_frames=False,use_chatgpt=False)
     if not p['reels']:
         # Freeze the preference set for the whole batch, even if examples change
         # while the planner is working. Only relevant settings persist on a draft.
@@ -267,7 +283,10 @@ def process(pid,report):
             # compositor. Retain the audio plan and surface the reduced check.
             scan={'duration':p['duration'],'shots':[]}
         p['shot_count']=len(scan['shots'])
-        if action_mode:
+        if use_clipstudio:
+            from . import clipstudio
+            plans,engine=clipstudio.plan(p,media,words,scan,style,report)
+        elif action_mode:
             from .action import plans as highlights
             plans,engine=highlights(scan,p['focus'],p['count']),'Local action highlights'
         else:
@@ -336,7 +355,15 @@ def _prepare_speech(p,r,words,progress):
     if r['rev']==1:
         scan=read(folder/'shots.json') if (folder/'shots.json').is_file() else dict(shots=[])
         reserved=[s for item in p['reels'] if item!=r for s in item['plan']['segments']]
-        new,warnings=finishing.boundaries(old,words,aligned,p['duration'],scan,reserved=reserved)
+        new,warnings=finishing.boundaries(old,words,aligned,p['duration'],scan,reserved=reserved,
+                                         limit=p.get('max_seconds',54))
+        if p.get('pipeline')=='clipstudio':
+            seconds=round(sum(c['end']-c['start'] for c in new),3)
+            if not p['min_seconds']<=seconds<=p['max_seconds']:
+                # A tighter speech alignment may remove a few frames at the start.
+                # Keep the already validated, disjoint source window in that case.
+                new=old
+                warnings.append('Kept the selected clip length. Check the first and last words.')
         r['plan']['segments']=new
         metadata['adjustments']=sum(c!=d for c,d in zip(old,new))
         metadata['warnings'].extend(warnings)

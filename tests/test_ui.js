@@ -159,10 +159,85 @@ async function creatorChecks(){
     assert.equal(requests[1][1].follow_speaker,true);
     assert.equal(requests[1][1].smart_zoom,false);
     assert.equal(requests[1][1].video,'file-key');
+    assert.ok(!('pipeline' in requests[1][1])&&!('clip_mode' in requests[1][1]));
     assert.ok(!('url' in requests[1][1])&&!('authorized' in requests[1][1]));
     assert.equal(form.inert,false);
     assert.equal(submit.disabled,false);
+    await clipStudioChecks(form,requests);
   }finally{run('api=restore.api;refresh=restore.refresh;');}
+}
+
+async function clipStudioChecks(form,requests){
+  const mode=field('clipMode','auto'),min=field('clipMin','15'),max=field('clipMax','45');
+  const ai=field('useChatGPT'),hint=field('clipHint'),policy=field('planningPolicy'),health=field('health');
+  const frames=nodes['#shareFrames'],rights=nodes['#rights'];
+  ai.checked=true;
+  mode.closest=ai.closest=s=>s==='#new'?form:null;
+  run("location.hash='#clipstudio';ready=false;draw()");
+  assert.match(nodes['#sections'].innerHTML,/data-go="studio".*data-go="clipstudio" aria-current="page"/);
+  assert.match(health.innerHTML,/ChatGPT optional/);
+  const html=nodes['#main'].innerHTML;
+  for(const id of ['url','rights','video','audio','previewFirst','styleReference','followSpeaker','captionLanguage','count','shareFrames'])
+    assert.ok(html.includes('id="'+id+'"'),id);
+  assert.match(html,/data-do="practice"/);
+  assert.match(html,/id="clipMin"[^>]*value="15"/);
+  assert.match(html,/id="clipMax"[^>]*value="45"/);
+  assert.match(html,/id="useChatGPT"[^>]*checked/);
+  assert.doesNotMatch(html,/id="actionMode"/);
+  assert.match(hint.textContent,/locally if ChatGPT is unavailable/);
+  assert.equal(run("visibleReels(all(),'clipstudio',shelf).length"),5);
+  assert.match(run("card({p:{pipeline:'clipstudio'},r:{id:'clip',state:'review'}})"),/ClipStudio/);
+  requests.length=0;
+  for(const invalid of ['46','7','15.2']){
+    min.value=invalid;
+    await assert.rejects(run('create')(form),/range/);
+  }
+  assert.equal(requests.length,0,'Validate duration before uploading media.');
+  min.value='16'; max.value='32';
+  frames.checked=true;
+  await run('create')(form);
+  assert.deepEqual(requests.map(([path])=>path),['file','create']);
+  const fields=requests.at(-1)[1];
+  assert.equal(fields.pipeline,'clipstudio');
+  assert.equal(fields.clip_mode,'auto');
+  assert.equal(fields.min_seconds,16);
+  assert.equal(fields.max_seconds,32);
+  assert.ok(fields.use_chatgpt&&fields.share_frames&&fields.follow_speaker&&fields.preview_first);
+  assert.ok(!('action_mode' in fields));
+  run("choose('youtube')");
+  rights.checked=frames.checked=true;
+  ai.checked=false;
+  mode.value='speech';
+  await doc.fire('change',{target:ai});
+  assert.ok(frames.disabled&&!frames.checked&&!nodes['#language'].disabled);
+  assert.match(policy.textContent,/this PC/);
+  await run("act('privacy')");
+  assert.match(modal.innerHTML,/no transcript or images/);
+  modal.close();
+  form.isConnected=true;
+  form.reset=()=>{mode.value='auto';ai.checked=true;};
+  await run('create')(form);
+  const speech=requests.at(-1)[1];
+  assert.ok(speech.authorized&&!speech.use_chatgpt&&!speech.share_frames);
+  assert.equal(speech.clip_mode,'speech');
+  assert.equal(mode.value,'speech');
+  assert.ok(!ai.checked&&!rights.checked);
+  assert.equal(ctx.location.hash,'#clipstudio');
+  run("choose('practice')");
+  mode.value='visual';ai.checked=frames.checked=true;
+  await doc.fire('change',{target:mode});
+  assert.ok(ai.disabled&&frames.disabled&&!frames.checked&&nodes['#language'].disabled);
+  await run('create')(form);
+  const visual=requests.at(-1)[1];
+  assert.equal(visual.kind,'practice');
+  assert.equal(visual.clip_mode,'visual');
+  assert.ok(!visual.use_chatgpt&&!visual.share_frames&&!visual.follow_speaker&&!visual.smart_zoom);
+  assert.deepEqual(requests.map(([path])=>path),['file','create','create','create']);
+  delete nodes['#clipMode'];
+  run("location.hash='#studio';draw()");
+  assert.match(nodes['#main'].innerHTML,/id="actionMode"/);
+  assert.doesNotMatch(nodes['#main'].innerHTML,/id="clipMode"/);
+  assert.match(health.innerHTML,/Check ChatGPT sign-in/);
 }
 
 async function changeChecks(){

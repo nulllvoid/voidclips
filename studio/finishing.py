@@ -88,11 +88,11 @@ def _edge(words, original, lo, hi, first):
     return inside[0 if first else -1] if inside else None
 
 
-def boundaries(segments, original, words, duration, scan, *, reserved=()):
+def boundaries(segments, original, words, duration, scan, *, reserved=(), limit=54):
     """Correct only proposed edits. Keep quiet handles within their own speech gap."""
     result = []
     warnings = []
-    budget = max(0, 54-sum(c["end"]-c["start"] for c in segments))
+    budget = max(0, limit-sum(c["end"]-c["start"] for c in segments))
     for pos, cut in enumerate(segments):
         a,b = cut["start"],cut["end"]
         old = [w for w in original if a<=_middle(w)<b]

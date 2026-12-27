@@ -179,6 +179,10 @@ def _prefer_continuous(primary, alternative):
     return matches>=max(5,.58*len(primary))
 
 
+class NoSpeech(ValueError):
+    """The decoder completed, but there is no speech track to plan against."""
+
+
 def transcribe(source,duration,progress,language='auto',*,original=None,original_only=False):
     """Keep the English planning track separate from source-language speech."""
     import numpy as np
@@ -214,6 +218,8 @@ def transcribe(source,duration,progress,language='auto',*,original=None,original
                        word_timestamps=True,condition_on_previous_text=False,vad_filter=True)
             original.extend(_collect(segments,duration,lambda v:progress(.5+v*.5)))
         progress(1.)
+    if not result:
+        raise NoSpeech('Not enough speech was detected. Check the audio and source language.')
     if len(result)<(1 if original_only else 8):
         raise ValueError('Not enough speech was detected. Check the audio and source language.')
     return result
