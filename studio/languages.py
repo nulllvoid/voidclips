@@ -28,6 +28,15 @@ _COMMON = {
     'होगा':'hoga','रुपये':'rupaye','एक':'ek','दो':'do','तीन':'teen','चार':'chaar','पाँच':'paanch',
     'पांच':'paanch','छह':'chhe','सात':'saat','आठ':'aath','नौ':'nau','दस':'das','हज़ार':'hazaar',
     'पैसे':'paise','फिर':'phir','भी':'bhi','में':'mein','बात':'baat','सही':'sahi','देखिए':'dekhiye',
+    'दिए':'diye','लिये':'liye','लिए':'liye','किए':'kiye','किये':'kiye','हुए':'hue','लाया':'laaya',
+    'किया':'kiya','आई':'aayi','आए':'aaye','आये':'aaye','गये':'gaye',
+    'रहे':'rahe','रही':'rahi','वाले':'waale','सकते':'sakte','सकती':'sakti','कहना':'kehna',
+    'आप':'aap','आपने':'aapne','आपसे':'aapse','मेरा':'mera','मेरी':'meri','जब':'jab',
+    'साथ':'saath','तो':'toh','जो':'jo','लेकिन':'lekin','ज़्यादा':'zyada','ज्यादा':'zyada',
+    'शार्क':'Shark','टैंक':'Tank','पॉडकास्ट':'podcast','गेस्ट':'guest','स्टार्टअप':'startup',
+    'रिव्यू':'review','बिजनेस':'business','बिज़नेस':'business','कंपनी':'company','टीम':'team',
+    'इमेज':'image','प्लेयर':'player','कॉमेडी':'comedy','टाइम':'time','फोटो':'photo',
+    'रिएक्शन':'reaction','गेम':'game','गेमिंग':'gaming','स्कोर':'score','क्लिप':'clip',
     'वीडियो':'video','इंग्लिश':'English','इंडिया':'India','हिंदी':'Hindi','भारत':'Bharat',
 }
 _NEGATIVE = set("no not never none without cannot neither nor nahi nahin na nahiin bina mat नहीं नही बिना मत न ना".split())

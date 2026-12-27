@@ -43,6 +43,12 @@ class LanguageTests(Workspace):
             self.assertEqual(original[2]['text'],'₹५००')
             self.assertNotEqual(english[-1]['end'],original[-1]['end'])
 
+    def test_roman_spellings_in_mixed_speech_preserve_negatives_and_amounts(self):
+        self.assertEqual(languages.roman('शिवम ने ₹५०० नहीं दिए।'),
+                         'shivam ne ₹500 nahi diye.')
+        self.assertEqual(languages.roman('आपने Shark टैंक के लिए क्या किया?'),
+                         'aapne Shark Tank ke liye kya kiya?')
+
     def test_names_do_not_change_numbers_or_negatives(self):
         for bad in ['no = yes','नहीं = जी','nahi = hai','Two = One','लाख = चीज',
                     'Apple = ३','Shivam = 100','a = b\nA = c','a=b=c','a =  ']:
