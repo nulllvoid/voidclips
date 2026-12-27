@@ -9,6 +9,11 @@ from PIL import Image
 from studio.render import FFMPEG, FLAGS, FPS, Camera, Compositor, _frames, _phrases, _timeline, render
 from studio import source as media_source
 
+if __package__:
+    from .media_fixtures import rotate_phone_video
+else:
+    from media_fixtures import rotate_phone_video
+
 ROOT = media_source.ROOT / '.studio' / 'renderer-test'
 
 
@@ -30,9 +35,9 @@ class RenderTest(unittest.TestCase):
             src,phone = (Path(folder)/name for name in ("raw.mp4","phone.mp4"))
             args = ["-f","lavfi","-i","color=red:s=320x180:r=24,drawbox=x=160:w=160:h=180:c=blue:t=fill",
                     "-t","1","-c:v","libx264",src]
-            for cmd in (args, ["-i",src,"-c","copy","-metadata:s:v:0","rotate=90",phone]):
-                result = media_source.command([FFMPEG,"-v","error",*cmd])
-                self.assertEqual(result.returncode,0,result.stderr)
+            result = media_source.command([FFMPEG,"-v","error",*args])
+            self.assertEqual(result.returncode,0,result.stderr)
+            rotate_phone_video(src, phone)
             with av.open(str(phone)) as media:
                 frame,_ = next(_frames(media,media.streams.video[0],
                                        _timeline([dict(start=0,end=1)],1),"center"))
