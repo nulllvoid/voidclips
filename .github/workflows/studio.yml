@@ -40,10 +40,33 @@ jobs:
             choco install ffmpeg --yes --no-progress
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - name: Stage and verify standalone media tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Chocolatey's PATH launchers break when copied out of its bin directory.
+          # The tests run in a second, isolated copy of these executables.
+          $ffmpegBin = $null
+          if ($env:ChocolateyInstall) {
+            $tools = Join-Path $env:ChocolateyInstall 'lib/ffmpeg/tools'
+            if (Test-Path -LiteralPath $tools -PathType Container) {
+              $ffmpegBin = Get-ChildItem -LiteralPath $tools -File -Recurse -Filter ffmpeg.exe |
+                Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'ffprobe.exe') -PathType Leaf } |
+                Select-Object -First 1 -ExpandProperty DirectoryName
+            }
+          }
           New-Item -ItemType Directory -Path .tools -Force | Out-Null
           foreach ($file in 'ffmpeg.exe','ffprobe.exe','yt-dlp.exe') {
-            $exe = (Get-Command $file -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-            Copy-Item -LiteralPath $exe -Destination ".tools/$file"
+            $exe = if ($ffmpegBin -and $file -ne 'yt-dlp.exe') {
+              Join-Path $ffmpegBin $file
+            } else {
+              (Get-Command $file -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+            }
+            $target = Join-Path .tools $file
+            Copy-Item -LiteralPath $exe -Destination $target
+            $flag = if ($file -eq 'yt-dlp.exe') { '--version' } else { '-version' }
+            & $target $flag
+            if ($LASTEXITCODE -ne 0) { throw "Staged $file failed to run (exit $LASTEXITCODE)" }
           }
       - name: Test exact commit and verify package
         run: python tools/pipeline.py check
