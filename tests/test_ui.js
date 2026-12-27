@@ -35,6 +35,8 @@ const ctx=vm.createContext({
 const code=readFileSync('studio/static/app.js','utf8').replace('refresh(true);health();','');
 vm.runInContext(readFileSync('studio/static/styles.js','utf8'),ctx);
 vm.runInContext(readFileSync('studio/static/results.js','utf8'),ctx);
+vm.runInContext(readFileSync('studio/static/shortlist.js','utf8'),ctx);
+vm.runInContext(readFileSync('studio/static/languages.js','utf8'),ctx);
 vm.runInContext(code,ctx);
 const run=s=>vm.runInContext(s,ctx);
 const field=(id,value='')=>nodes['#'+id]=record({id,value});
@@ -104,6 +106,9 @@ async function creatorChecks(){
   const url=field('url','https://youtu.be/abcdefghijk');
   url.closest=s=>s==='#new'?form:null;
   const rights=field('rights'),frames=field('shareFrames'),policy=field('imagePolicy');
+  field('previewFirst').checked=true;
+  field('followSpeaker').checked=true;
+  field('smartZoom').checked=false;
   const video=field('video'),audio=field('audio');
   field('focus');field('language','auto');field('count','3');field('error');
   field('credit').parentElement={};
@@ -150,6 +155,9 @@ async function creatorChecks(){
     await run('create')(form);
     assert.deepEqual(requests.map(([k])=>k),['file','create']);
     assert.equal(requests[1][1].kind,'local');
+    assert.equal(requests[1][1].preview_first,true);
+    assert.equal(requests[1][1].follow_speaker,true);
+    assert.equal(requests[1][1].smart_zoom,false);
     assert.equal(requests[1][1].video,'file-key');
     assert.ok(!('url' in requests[1][1])&&!('authorized' in requests[1][1]));
     assert.equal(form.inert,false);
@@ -282,6 +290,12 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   await submit('approve',false);
   assert.equal(submitted[0].args.publish,false,'A connection appearing after review cannot cause a publication.');
   assert.equal(submitted[0].args.target,'');
+  assert.match(run('editBar(current.p,current.r)'),/Export only/);
+  run("confirmDialog(false,true)");
+  assert.match(modal.innerHTML,/data-live="false" data-target=""/);
+  assert.doesNotMatch(modal.innerHTML,/Publish it publicly|Meta is disconnected/);
+  await submit('approve',false);
+  assert.equal(submitted.pop().args.publish,false);
   run("confirmDialog(false)");
   assert.match(modal.innerHTML,/Approve & publish/);
   assert.match(modal.innerHTML,/Publish to @example_creator\?/);
@@ -306,6 +320,11 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   assert.match(run("approved({}, {plan:{},state:'approved',approval:{}})"),/data-do="publish"/);
   assert.doesNotMatch(run("editor({duration:10,kind:'practice'},current.r)"),/data-do="approve"/);
   assert.match(run("editor(current.p,current.r)"),/Review timed phrases/);
+  const planned=run("editor(current.p,{...current.r,state:'planned'})");
+  assert.match(planned,/data-do="framing"/);
+  assert.match(planned,/id="save"\s*>Render this reel/);
+  assert.doesNotMatch(planned,/data-do="approve"|id="rerender"/);
+  assert.match(run("editor(current.p,current.r)"),/Preview shots/);
   // New and legacy crops round-trip without changing other cuts or any timings.
   for(const mode of ['', 'auto','stack','stack_reverse','portrait','fit','panel','center','left','right']){
     const html=run(`cut({start:1,end:3,framing:'${mode}'},0)`);
@@ -344,6 +363,11 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   const checks=run(`cutChecks({source_story:"<untrusted>"},{strip:"/media/frame.jpg",
     checks:{keyframes:[0,1,2,3,4].map(time=>({time})),shots:7,cover:.5,held_picture:.389,
     added:3,removed:2,words:15,shown:15,retimed:6,warnings:["<check>"]}})`);
+  const markers=run(`markerList({transitions:[{time:2.5,manual:true,layout:'Stack'}],
+    highlight_issues:[{word:'<word>',time:1,reason:'Source text protected',delay:null}]})`);
+  assert.match(markers,/Manual · Stack/);
+  assert.match(markers,/&lt;word&gt; · Source text protected/);
+  assert.match(markers,/data-do="jumpWord\/0"/);
   assert.match(checks,/15 of 15 words highlighted/);
   assert.doesNotMatch(checks,/stacked/i);
   const stackReport=count=>run(`cutChecks({},{strip:'/media/frame.jpg',
@@ -364,9 +388,14 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   assert.equal(player.scrolled,true,'On a small screen the chosen frame should come into view.');
   assert.equal(submitted.length,2);
   delete nodes['.watch video'];
-  const cue=(text)=>run("cues("+JSON.stringify(text.split(' ').map((text,i)=>({text,start:i*.2,end:(i+1)*.2})))+",[{start:0,end:10}]).some(c=>c.issues.size)");
+  const cue=(text)=>run("cues("+JSON.stringify(text.split(' ').map((text,i)=>({text,start:i*.2,end:(i+1)*.2})))+",[{start:0,end:10}]).some(c=>[...c.issues].some(i=>i.startsWith('Repeated phrase')))");
   assert.equal(cue("decides what to show and what to show."),true);
   assert.equal(cue("decides what to show and what NOT to show."),false);
+  assert.ok(run("cues([{text:'नहीं',start:0,end:1}],[{start:0,end:1}])[0].issues.has('Check negative')"));
+  assert.ok(run("cues([{text:'₹२०',start:0,end:1}],[{start:0,end:1}])[0].issues.has('Check number')"));
+  assert.match(run("captionControls({caption_language:'roman',glossary:'<bad>'})"),/value="roman" selected/);
+  assert.match(run("captionControls({glossary:'<bad>'})"),/&lt;bad&gt;/);
+  assert.match(run("captionControls()"),/Devanagari/);
   assert.equal(run("cues([{text:'feeling',start:0,end:1.8,probability:.2}],[{start:0,end:2}])[0].issues.size"),2);
   run(`data.styles={profiles:{meme:{label:"Meme",pace:'fast',opening:'none',ending:'natural',caption_words:3,advice:'Keep the joke.'}},
     topics:{auto:'Automatic',relatable:'Relatable',fitness:'Workout',mindset:'Personal habits'},
@@ -425,7 +454,202 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
     op:'save',id:'m',age_hours:24,topic:'relatable',layout:'reaction',views:0,retention:null,shares:0,saves:null
   }});
   await editorChecks();
+  await shortlistChecks();
   await creatorChecks();
   await recoveryChecks();
+  await framingChecks();
+  await captionChecks();
   console.log('Offline Studio UI checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+async function shortlistChecks(){
+  const plain=value=>JSON.parse(JSON.stringify(value));
+  const {storySlice,storyCard,storyControls,workflowRows,workflowTotals,workflowCSV,storyAction}=run(
+    '({storySlice,storyCard,storyControls,workflowRows,workflowTotals,workflowCSV,storyAction})');
+  const cut={start:2,end:12,framing:'stack',split_fraction:.42},range={start:3,end:8};
+  for(const [op,result] of [
+    ['start',[{...cut,start:3}]],['end',[{...cut,end:8}]],['keep',[{...cut,...range}]],
+    ['remove',[{...cut,end:3},{...cut,start:8}]]
+  ])assert.deepEqual(plain(storySlice([cut],0,range,op,30)),result);
+  assert.deepEqual(plain(storySlice([cut],0,{start:2.1,end:5},'remove',30)),[{...cut,start:5}]);
+  assert.equal(cut.start,2);
+  assert.throws(()=>storySlice([cut],0,{start:13,end:16},'start',30),/0.2/);
+  assert.throws(()=>storySlice([cut,{start:13,end:16}],0,{start:6,end:14},'end',30),/overlap/);
+  assert.throws(()=>storySlice([cut],0,{start:3,end:59},'end',90),/54/);
+  const piece={text:'<untrusted>',start:3,end:8};
+  const r={id:'aaa',state:'planned',rev:2,plan:{title:'<title>',hook:'<hook>',segments:[cut]},
+    story:{opening:piece,payoff:piece,before:piece,after:piece,seconds:10},
+    workflow:{renders:0,rejections:1,rejection_reason:'opening'}};
+  const p={id:'bbb',workflow_version:1,preview_first:true,time:100,reels:[r,
+    {id:'ccc',state:'review',workflow:{renders:3,rejections:0,first_approved:130}}]};
+  const html=storyCard(p,r,0);
+  assert.match(html,/storyListen\/aaa\/2\/opening/);
+  assert.match(html,/storyListen\/aaa\/2\/payoff/);
+  assert.match(html,/Surrounding dialogue/);
+  assert.match(html,/storyPlay\/aaa\/2\/0/);
+  assert.match(html,/&lt;untrusted&gt;/);
+  assert.doesNotMatch(html,/<untrusted>|<title>|<hook>|approve|publish|NaN|undefined/);
+  assert.match(storyControls(p,r),/Trim by words/);
+  assert.doesNotMatch(storyControls({...p,action_mode:true},r),/Trim by words/);
+  const rows=workflowRows([p,{...p,kind:'practice'},{...p,workflow_version:undefined}]);
+  assert.equal(rows.length,2);
+  assert.deepEqual(plain(workflowTotals(rows)),{drafts:2,approved:1,renders:3,skips:1,ratio:3,minutes:.5});
+  assert.equal(workflowTotals([rows[0]]).ratio,null);
+  assert.match(workflowCSV(rows),/bbb,aaa,Shortlist,0,1,opening,0,0,\r\n/);
+  assert.doesNotMatch(workflowCSV(rows),/title|hook|untrusted/);
+  const requests=[];
+  const before=run('storyRequest');
+  ctx.enqueueStory=async d=>requests.push(d);
+  run('storyRequest=enqueueStory');
+  groups['[data-pick]:checked']=[record({dataset:{pick:'aaa',rev:'2'}})];
+  try{
+    await storyAction('storyRender','bbb');
+    assert.deepEqual(plain(requests),[{op:'render_selected',id:'bbb',selected:[{rid:'aaa',rev:2}]}]);
+    groups['[data-pick]:checked']=[];
+    await assert.rejects(storyAction('storyRender','bbb'),/Select at least/);
+    assert.equal(requests.length,1);
+  }finally{
+    ctx.enqueueStory=before;
+    run('storyRequest=enqueueStory');
+    delete groups['[data-pick]:checked'];
+  }
+}
+
+async function captionChecks(){
+  const language=field('captionLanguage','hi');
+  field('captionGlossary','Shivum = Shivam');
+  field('languageStatus');field('languageEdits');
+  const edits=field('corrections');
+  run(`current={p:{id:'project'},r:{id:'reel',rev:7,plan:{caption_language:'en'}}};
+    changes=()=>[{start:0,end:1,text:'English correction'}];
+    api=async(path,body)=>{submitted.push({path,body});return {words:[{text:'नहीं'}]};};
+    snippets=()=>{};markDirty=()=>{dirty=true;};dirty=false;`);
+  await run('previewLanguage()');
+  assert.deepEqual(JSON.parse(JSON.stringify(submitted.at(-1))),{path:'captions',body:{
+    id:'project',rid:'reel',rev:7,caption_language:'hi',glossary:'Shivum = Shivam'
+  }});
+  assert.equal(edits.innerHTML,'');
+  assert.equal(run('words[0].text'),'नहीं');
+  assert.equal(run('current.captionVersions.en[0].text'),'English correction');
+  assert.ok(run('dirty'));
+  language.value='en';
+  run("changes=()=>[]");
+  await run('previewLanguage()');
+  assert.match(edits.innerHTML,/English correction/);
+  language.value='roman';
+  run("api=async()=>{throw Error('Preview failed');}");
+  await assert.rejects(run('previewLanguage()'),/Preview failed/);
+  assert.equal(language.value,'en');
+  assert.equal(language.disabled,false);
+  assert.match(edits.innerHTML,/English correction/);
+}
+
+// Independent playback and dialog fakes keep framing tests offline, including planned drafts.
+async function framingChecks(){
+  const source=readFileSync('studio/static/framing.js','utf8');
+  const shots=[
+    {cut:0,start:9,end:10,framing:'center',focus:.5,split:.35,split_reason:'confirmed'},
+    {cut:0,start:10,end:11,framing:'fit',focus:null,split_reason:'uncertain'},
+    {cut:0,start:11,end:12,framing:'fit',focus:null,split:.36,split_reason:'confirmed'},
+    {cut:1,start:9,end:10,framing:'fit',focus:null,split:.35,split_reason:'confirmed'}
+  ];
+  const manual={start:9,end:10,framing:'stack_reverse',split_fraction:.42};
+  const cuts=[{start:9,end:12},manual],swap={framing:'stack_reverse',split_fraction:.35};
+  const elements={},cards=[],frames=[],requests=[],applied=[];
+  const el=()=>record({classList:{toggle(){},remove(){}},style:{setProperty(){}},scrollIntoView(){}});
+  const select=k=>k==='.watch video'?null:(elements[k]??=el());
+  const controls=['auto','fit','portrait','stack','swap'].map(frame=>record({dataset:{frame}}));
+  const context={canvas:{width:432,height:768},setTransform(){},clearRect(){},fillRect(){},
+    drawImage(video,...args){frames.push(args);}};
+  const video=elements['.frameMedia video']={videoWidth:1920,videoHeight:1080,readyState:0,style:{},isConnected:true,
+    currentTime:0,pause(){},load(){},removeAttribute(){}};
+  select('.frameShots').append=item=>cards.push(item);
+  select('.framePreview canvas').getContext=()=>context;
+  select('#frameLoading').isConnected=true;
+  const dialog={...events(),open:true,close(){this.open=false;}};
+  const fixture=vm.createContext({
+    AbortController,cancelAnimationFrame(){},document:{createElement:el},modal:dialog,
+    current:{p:{id:'project'},r:{id:'draft',rev:3,state:'planned',plan:{layout:'standard'}}},
+    esc:run('esc'),stackedCrop:run('stackedCrop'),cropChoices:run('cropChoices'),
+    $:select,$$:()=>controls,segments:()=>cuts,refreshCuts:v=>applied.push(v),
+    showDialog(){dialog.open=true;},api:async(path,body,signal)=>{requests.push({path,body,signal});return {shots};}
+  });
+  vm.runInContext(source,fixture);
+  const {framingCuts,framingMatches,framingView,reviewFraming}=fixture;
+  const plain=v=>JSON.parse(JSON.stringify(v));
+  const fit={framing:'fit'};
+  assert.deepEqual(plain(framingCuts(cuts,shots,new Map())),cuts);
+  assert.deepEqual(plain(framingCuts(cuts,shots,new Map([[0,swap],[1,swap]]))),[
+    {start:9,end:11,...swap},{start:11,end:12},manual
+  ]);
+  assert.deepEqual(plain(framingCuts([{...manual,end:12}],shots,new Map([[1,fit]]))),[
+    manual,{start:10,end:11,...fit},{...manual,start:11,end:12}
+  ]);
+  assert.throws(()=>framingCuts(cuts,[{cut:0,start:9.1,end:11}],new Map([[0,fit]])),/0\.2 seconds/);
+  assert.equal(framingCuts(cuts,[{cut:0,start:9.2,end:11}],new Map([[0,fit]])).length,4);
+  assert.throws(()=>framingCuts(Array(60).fill({start:9,end:12}),shots,new Map([[0,fit]])),/60 cuts/);
+  assert.deepEqual([...framingMatches(shots,cuts,new Map(),0,'auto')],[2]);
+  assert.deepEqual([...framingMatches(shots,cuts,new Map([[2,fit]]),0,'auto')],[]);
+  assert.deepEqual([...framingMatches(shots,cuts,new Map(),0,'center')],[]);
+  assert.equal(framingView(shots[0],{},'fit').mode,'fit');
+  assert.equal(framingView(shots[0],manual,'auto').split,.42);
+  assert.equal(framingView({...shots[0],split:.65},{framing:'auto'},'fit').mode,'stack_reverse');
+  assert.equal(framingView(shots[1],{},'auto').mode,'fit');
+  assert.equal(framingView({framing:'left',focus:.3},{},'auto','fitness').mode,'fit');
+  const motion=[[9,.1,0,.3,1,false],[10,.2,0,.3,1,false],[11,.6,0,.3,1,true]];
+  assert.ok(Math.abs(fixture.cameraBox(motion,9.5)[0]-.15)<1e-7);
+  assert.equal(fixture.cameraBox(motion,10.9)[0],.2);
+  assert.equal(fixture.cameraBox(motion,11)[0],.6);
+  const speaker={framing:'fit',focus:null,camera:motion};
+  assert.equal(framingView(speaker,{},'auto','standard').camera,motion);
+  assert.equal(framingView(speaker,fit,'auto','standard').camera,null);
+  assert.equal(framingView({...speaker,split:.5},{},'auto','standard').camera,null);
+  fixture.drawFraming(context,{readyState:2,videoWidth:1920,videoHeight:1080,currentTime:11},
+    framingView(speaker,{},'auto','standard'),'standard',false,false);
+  assert.deepEqual(frames.at(-1),[1152,0,576,1080,0,0,1080,1920]);
+  // Closing before the check finishes cannot open a stale preview or modify any cut.
+  const pending=reviewFraming();
+  dialog.close();
+  await dialog.fire('close');
+  await pending;
+  assert.ok(requests[0].signal.aborted);
+  assert.equal(cards.length,0);
+  await reviewFraming();
+  assert.deepEqual(plain(requests[1].body),{id:'project',rid:'draft',rev:3,segments:cuts});
+  assert.equal(requests[1].path,'framing');
+  assert.equal(video.src,'/media/project/source.mp4');
+  assert.equal(video.style.visibility,'hidden');
+  video.readyState=1;
+  video.onloadedmetadata();
+  assert.equal(video.currentTime,9);
+  video.readyState=2;
+  video.onseeked();
+  assert.equal(video.style.visibility,'visible');
+  assert.equal(cards.length,4);
+  assert.equal(select('#frameApply').disabled,true);
+  assert.ok(frames.at(-2)[0]<1920*.35&&frames.at(-1)[0]>1920*.35);
+  controls[4].onclick();
+  assert.match(select('#frameStatus').textContent,/Render this reel/);
+  assert.ok(frames.at(-2)[0]>1920*.35&&frames.at(-1)[0]<1920*.35);
+  select('#frameUndo').onclick();
+  assert.equal(select('#frameApply').disabled,true);
+  cards[1].onclick();
+  assert.equal(video.currentTime,10);
+  assert.match(select('#frameHint').textContent,/Possible split/);
+  controls[2].onclick();
+  assert.deepEqual(frames.at(-1).slice(4),[0,0,1080,1920]);
+  select('#frameUndo').onclick();
+  cards[0].onclick();
+  controls[4].onclick();
+  select('#frameSplit').valueAsNumber=35.5;
+  select('#frameSplit').oninput();
+  select('#frameReuse').onclick();
+  assert.equal(applied.length,0);
+  select('#frameApply').onclick();
+  const changed={...swap,split_fraction:.355};
+  assert.deepEqual(plain(applied),[[
+    {start:9,end:10,...changed},{start:10,end:11},{start:11,end:12,...changed},manual
+  ]]);
+  assert.equal(dialog.open,false);
+  assert.equal(requests.length,2,'Framing must not save or publish.');
+}

@@ -1,0 +1,40 @@
+/* Story selection and draft metrics */
+.storyNav,.storyLink{display:flex;align-items:center;gap:12px;min-width:0}
+.storyNav{flex-wrap:wrap;margin-block:10px 24px}
+.storyNav>.btn{margin-left:auto}
+.storyNav summary{font-size:14px}
+.storyLink{justify-content:space-between;padding:10px 14px;border-radius:12px;
+  background:var(--soft);color:var(--accent);font-size:14px;max-width:100%}
+.storyLink span{max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.storyNav details .storyLink{margin-top:8px}
+.storyToolbar{position:sticky;top:0;z-index:3;background:var(--bg);padding-block:12px;
+  border-bottom:1px solid var(--control)}
+.storyToolbar p{font-size:14px}
+.storyGrid.stack{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));align-items:start}
+.storyGrid .storyCard{gap:14px}
+.storyCard:has(input:checked){box-shadow:inset 0 0 0 2px var(--accent)}
+.storyCard .storyHook{color:var(--accent);font-weight:600}
+.storyQuote{padding-top:10px;border-top:1px solid var(--edge)}
+.storyQuote .row{font-size:13px}
+.storyQuote p{color:var(--ink);margin-top:5px}
+.storyCard details .storyQuote{margin-top:12px}
+.storyControls .link{margin-left:auto}
+dialog:has(.wordTrim),dialog:has(.workflowStats){width:min(94vw,750px)}
+.wordTrim audio{width:100%;height:38px}
+#trimWords{background:var(--field);max-height:33dvh;overflow:auto;padding:10px;border-radius:12px}
+#trimWords button{display:inline-block;min-height:34px;max-width:100%;overflow-wrap:anywhere;
+  border-radius:5px;padding:2px 5px;margin:1px 0;font-weight:500}
+#trimWords button:hover{background:var(--hover)}
+#trimWords .contextWord{color:var(--subtle);text-decoration:underline dotted}
+#trimWords [aria-pressed=true]{background:var(--lime);color:#101110;text-decoration:none}
+.workflowStats{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+.workflowStats>div{padding:16px;border-radius:12px;background:var(--field)}
+.workflowStats .row{margin-top:10px;font-size:14px}
+.workflowStats span{color:var(--muted)}
+@media(max-width:660px){
+  .workflowStats{grid-template-columns:1fr}
+  .storyNav>.btn{margin-left:0}
+  .storyToolbar .btn{width:100%}
+  .storyToolbar{position:static}
+  .storyLink span{max-width:16ch}
+}

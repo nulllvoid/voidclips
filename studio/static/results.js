@@ -14,6 +14,14 @@ function metricCell(n,views){
   const rate=metricRate(n,views);
   return `<td>${metricNumber(n)}${rate==null?'':`<small>${metricNumber(rate)} / 1k</small>`}</td>`;
 }
+function resultDetails(row){
+  const info=row.render_info;
+  if(!info)return '';
+  const language=({en:'English',roman:'Roman Hinglish',hi:'Devanagari',none:'No generated captions',manual:'Manual captions'})[info.language];
+  const opening=info.opening==='none'?'No title':info.hook;
+  return `<small>v${esc(row.revision)} · ${esc(language||'Unknown language')} · ${esc(info.framing?.join(' + ')||'Framing unknown')}</small>
+    <small>${esc(opening)}</small>`;
+}
 function resultList(rows){
   const known=rows.filter(r=>r.metrics);
   const topics=concreteChoices(data.styles.topics,true);
@@ -32,7 +40,7 @@ function resultList(rows){
     const pending=due&&Date.now()<due;
     return `<tr>
       <td>${r.permalink?out(r.permalink,esc(r.title)+' '+icon('external',12)):esc(r.title)}
-        <small>${esc(topics[r.topic])} · ${esc(layouts[r.layout])}</small></td>
+        <small>${esc(topics[r.topic])} · ${esc(layouts[r.layout])}</small>${resultDetails(r)}</td>
       ${m?`<td>${metricNumber(m.views)}</td><td>${percent(m.retention)}</td>${metricCell(m.shares,m.views)}${metricCell(m.saves,m.views)}`:
            `<td colspan="4" class="missing">${pending?'24h mark · '+esc(new Date(due).toLocaleString()):'No 24h reading'}</td>`}
       <td>${pending?'':btn('recordResult/'+r.id,m?'Edit':'Add results','btn light')}</td>
@@ -46,7 +54,9 @@ function filterResults(){
   const area=$('#resultList');
   if(!area)return;
   const topic=$('#topicFilter').value, layout=$('#layoutFilter').value;
-  area.innerHTML=resultList(resultRows.filter(r=>(!topic||topic===r.topic)&&(!layout||layout===r.layout)));
+  const language=$('#resultLanguage')?.value, view=$('#resultView')?.value;
+  area.innerHTML=resultList(resultRows.filter(r=>(!topic||topic===r.topic)&&(!layout||layout===r.layout)&&
+    (!language||r.render_info?.language===language)&&(!view||r.render_info?.framing?.includes(view))));
 }
 async function showResults(){
   main.innerHTML=`<div class="stack">
@@ -55,6 +65,12 @@ async function showResults(){
     <div class="fields">
     <label>Topic<select id="topicFilter">${options({'':'All topics',...concreteChoices(data.styles.topics,true)},'')}</select></label>
     <label>Layout<select id="layoutFilter">${options({'':'All layouts',...concreteChoices(data.styles.layouts,true)},'')}</select></label>
+    </div>
+    <div class="fields">
+    <label>Caption language<select id="resultLanguage"><option value="">All languages</option>
+      <option value="en">English</option><option value="roman">Roman Hinglish</option><option value="hi">Devanagari</option><option value="none">No generated captions</option><option value="manual">Manual captions</option></select></label>
+    <label>Contains view<select id="resultView"><option value="">All views</option>
+      ${['Stack','Fit','Solo','Crop','Grid','Follow','Zoom'].map(v=>`<option>${v}</option>`).join('')}</select></label>
     </div>
     <div id="error" class="fail" hidden></div>
     <div id="resultList" class="stack">Loading local results…</div>
@@ -98,5 +114,5 @@ async function saveResult(form,body){
   modal.close();filterResults();notify('24-hour results saved locally');
 }
 document.addEventListener('change',event=>{
-  if(['topicFilter','layoutFilter'].includes(event.target.id))filterResults();
+  if(['topicFilter','layoutFilter','resultLanguage','resultView'].includes(event.target.id))filterResults();
 });

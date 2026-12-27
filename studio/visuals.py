@@ -42,6 +42,13 @@ def shot_at(schedule, source_time):
     return next((s for s in schedule if s["start"]<=source_time<s["end"]),None)
 
 
+def auto_shot(schedule, source_time):
+    # When a manual cut replays a source interval, only the automatic occurrence
+    # carries camera keyframes. Manual cuts ignore the automatic schedule.
+    return next((s for s in schedule if "camera" in s and s["start"]<=source_time<s["end"]),
+                None) or shot_at(schedule,source_time)
+
+
 def highlighted_words(pane):
     """Short portrait captions often mix a white phrase with one orange or lime word."""
     w,h = pane.size
@@ -74,7 +81,12 @@ class Layout:
         if mode == "auto":
             if self.schedule and self.name in ("speaker","podcast"):
                 from .render import FPS
-                shot = shot_at(self.schedule, cut.start+(frame-cut.first)/FPS)
+                t = cut.start+(frame-cut.first)/FPS
+                shot = auto_shot(self.schedule,t)
+                if shot and shot.get("camera"):
+                    from .camera import crop
+                    height = round(image.height*self.w/image.width) if shot.get("wide_zoom") else self.h
+                    return crop(image,shot["camera"],t,(self.w,height))
                 if shot:
                     return _resize(image,self.w,self.h,shot["focus"])
             mode = "center" if self.name in ("speaker","podcast") else "fit"

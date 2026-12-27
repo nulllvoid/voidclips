@@ -18,8 +18,9 @@ PORT=8731
 
 
 def asset(path):
+    if path in ('/shortlist.js','/shortlist.css'):return STATIC/path[1:]
     if path=='/':return STATIC/'index.html'
-    if path in ('/app.js','/styles.js','/results.js','/style.css'):return STATIC/path[1:]
+    if path in ('/app.js','/framing.js','/languages.js','/styles.js','/results.js','/style.css'):return STATIC/path[1:]
     if path=='/instagram.txt':return ROOT/'docs'/'Instagram.md'
     m=re.fullmatch(r'/media/([a-f0-9]{16})/(source\.mp4|words\.json|[a-f0-9]{16}-\d+\.(?:mp4|jpg|frames\.jpg|words\.json))',path)
     if m:return db.JOBS/m[1]/m[2]
@@ -119,14 +120,20 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(n))
             if self.path=='/api/style':return self.reply(styles.action(data))
             if self.path=='/api/outcomes':return self.reply(outcomes.action(data))
+            if self.path=='/api/moments':
+                from .action import find
+                return self.reply(find(data))
             if self.path=='/api/create':return self.reply({'id':db.create(data)})
+            if self.path=='/api/framing':return self.reply(db.preview_framing(data))
+            if self.path=='/api/captions':return self.reply(db.preview_captions(data))
             if self.path=='/api/action':
                 db.action(data)
                 return self.reply({'ok':True})
             self.reply({},404)
         except (ValueError,KeyError,TypeError,AttributeError,FileNotFoundError) as exc:
             self.reply({'error':str(exc)[:350]},400)
-        except OSError:self.reply({'error':'Cannot write to the project folder. Check disk space and permissions.'},500)
+        except ConnectionError:pass
+        except OSError:self.reply({'error':'Cannot access the project folder. Check disk space and permissions.'},500)
 
 
 @contextmanager

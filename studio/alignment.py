@@ -290,7 +290,7 @@ def align(source, words, segments, language="auto", progress=None, *, report=Non
     regions = list(_regions(segments))
     if language not in ("auto", "en", None):
         stats["review"] = len(regions)
-        stats["warnings"].append("Retained translated captions. Check their timing against the speech.")
+        stats["warnings"].append("Check the selected caption track and its timing against the original speech.")
         regions = []
     for i, (a, b, left, right) in enumerate(regions):
         if progress:

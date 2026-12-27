@@ -6,14 +6,26 @@ After [setting up the runtime](#runtime-and-tests), open **Start VOIDCLIPS.cmd**
 
 ## Create a Reel
 
-1. Paste a single HTTPS **YouTube** link for a video you can download and reuse that contains no protected music. If YouTube requires sign-in or the available formats don't work, switch to **Local files** and choose your authorized video. You can attach a separate soundtrack that matches the full video within two seconds. Studio accepts files up to 4 GB each and videos up to two hours. Under **Editing brief**, choose automatic language detection, English, or Hindi/Hinglish translated into English.
+1. Paste a single HTTPS **YouTube** link for a video you can download and reuse that contains no protected music. If YouTube requires sign-in or the available formats don't work, switch to **Local files** and choose your authorized video. You can attach a separate soundtrack that matches the full video within two seconds. Studio accepts files up to 4 GB each and videos up to two hours. Under **Editing brief**, choose the spoken language and caption language independently.
 2. Choose one to five Reels. In **Editing brief**, give a focus such as “What changes in a workout, what did the studies measure, and where does the evidence stop?” Add a source credit if needed.
 3. Click **Generate Reels**. Studio checks the source, proposes distinct stories and produces the requested number of review drafts when enough material is available. A story score describes editorial judgment only.
 4. Open a new draft in **Library**. **Inside this cut** shows the source story, five moments from the encoded Reel and any unresolved checks. Select a frame to seek directly to it. Studio preserves the speakers’ audio and adds no music. Optional edits include source cuts, manual framing, opening titles and closing cards.
-5. Open **Subtitles → Review timed phrases**. Listen to flagged phrases, especially names, numbers, negatives, and language switches. Use **Correct** to replace one phrase or **Timed correction** to fill a gap. Times are in source seconds. Each correction replaces words whose midpoint falls in that interval. The shared transcript stays intact. Avoid overlapping corrections. If a source has repeated subtitles, try **Cover low source subtitles and add English**. Automatic detection can miss faint text or confuse graphics with letters.
-6. **Approve & publish** confirms public delivery to the configured Instagram account when connected. If disconnected, **Approve & export** only writes `Reel.mp4`, `Cover.jpg` and `Caption.txt` to a versioned folder in `Exports`. New edits need another review. The original approved folder stays on disk for reference.
+5. Open **Subtitles → Review timed phrases**. Listen to flagged phrases, especially names, numbers, negatives, and language switches. Use **Correct** to replace one phrase or **Timed correction** to fill a gap. Times are in source seconds. Each correction replaces words whose midpoint falls in that interval. The shared transcript stays intact. Avoid overlapping corrections. If a source has repeated subtitles, try **Cover low source subtitles and add selected captions**. Automatic detection can miss faint text or confuse graphics with letters.
+6. **Export only** is always available on reviewed non-practice drafts, even when Instagram is connected. **Approve & publish** separately confirms public delivery to the connected Instagram account. Local export writes `Reel.mp4`, `Cover.jpg` and `Caption.txt` to a versioned folder in `Exports`. New edits need another review. The original approved folder stays on disk for reference.
 
 Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum of 54 seconds of selected footage leaves room for an optional closing card. Rendering uses the saved source transcript and locally checks selected audio for new projects. New imports retain compatible AAC, align delayed audio and use the cached multilingual model. Renders aim for −16 LUFS with peak protection, 48 kHz stereo AAC and a decoded peak check. Very dynamic or quiet clips may remain softer.
+
+## Hindi and English captions
+
+Choose **Hindi or Hinglish** for a mixed conversation, or **Detect automatically** for an unknown source. Studio sends the English planning transcript for story selection. For Hindi speech it also creates a timed original-language transcript locally. This second pass takes extra time. The recording is unchanged.
+
+- **English** uses the English transcript, including translations.
+- **Roman Hinglish** converts recognized Hindi to Latin script and preserves English text. Spellings are approximate.
+- **Hindi (Devanagari) + English** keeps the original words as recognized. English speech stays in English. On Windows, install Nirmala UI or Mangal to display Hindi.
+
+Open **Subtitles** to switch tracks and check timed phrases against the recording. Older projects may need a one-time local transcription. Review names, numbers, negatives and language switches. A timed correction applies to the chosen language on this reel. Switching back restores its corrections. Use **Save changes** or **Render this reel** to render the selected language.
+
+In **Name glossary**, enter one spelling per line, such as `Shivum = Shivam`. Choose **Preview spellings** in the editor to check matches. The glossary applies to whole names before timed corrections. Enter numeric or negative corrections manually after listening. **Remember for new videos** saves a default in this browser. Save an empty glossary to clear the default. The glossary stays local and does not change the shared planning transcript.
 
 ## Automatic editing checks
 
@@ -27,7 +39,34 @@ Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum 
 
 For **Practice**, put an authorized video in `.studio/practice.mp4`. You can include a matching soundtrack at `.studio/practice.m4a`. Practice projects use the local files and cannot be published. **Published** shows local records and does not continuously sync with Instagram.
 
+### Review a finished render
+
+In Overview, open **Check framing changes** to loop the encoded video around each change of view. A label identifies an automatic or manual crop. **Check word highlights** lists the reel timestamp, affected word, delay and whether the renderer protected text already in the footage. Choose **Check phrase** to listen to the original and adjust that phrase's position or wording. Changes apply after a new render. Source-time positions also apply when the same words recur in another cut.
+
+### Action highlights
+
+For gameplay or rides with little dialogue, enable **Action highlights** under **Editing brief**. The source must include audible sound. Add a focus such as “fast movement”, “reveal”, “crowd reaction” or “score change”. Local ranking uses movement, scene cuts, audio peaks and screen-edge changes. These are cues for review. The detector cannot identify game-specific events or read scores. Selection keeps continuous, non-overlapping windows with a lead-in and aftermath when possible. Fewer clips may be available on short recordings.
+
+This mode skips ChatGPT planning and automatic transcription. It starts wide with no opening title. Use **Cuts → Find another moment** to search the saved measurements, play each match and optionally replace the current cuts. Preview the source, adjust the cuts, write a caption and add timed subtitle corrections as needed. Normal speech projects keep their existing story checks.
+
+### Choose the stories to render
+
+Use **Shortlist stories first** in the editing brief. Under **Library**, open the project shortlist. Play each cut and compare the opening, payoff and adjacent dialogue. Choose **Edit & frame** then **Trim by words** to change the video boundaries. **Correct** changes only caption text. **Save draft** keeps your edits without encoding. Select the stories you want and choose **Render selected**. Skipped stories can be restored in Library.
+
+**Library → Compare workflows** compares completed renders, skipped drafts and elapsed time to first approval. Export the local CSV to compare matching projects. The elapsed time includes queue and idle time. Shortlist projects without approvals still count toward render and skip totals.
+
+### Preview shots before rendering
+
+In **Editing brief**, select **Shortlist stories first** to stop after story selection and dialogue checks. Open **Library** and filter by **Ready to frame**. Each proposed reel has its own **Render this reel** button. Leaving the option off keeps automatic batch rendering.
+
+1. Choose **Preview shots** from the planned reel, or open **Cuts → Preview shots** on an existing editable draft. Studio checks the selected footage locally. Its source player and 9:16 canvas show the crop without titles, captions, background effects or the closing hold.
+2. Select a shot, play or scrub it, and compare both views. Use **Fit** for a wide shot, **Solo** for a centered full-height portrait, or **Stack** for two feeds. **Swap top & bottom** changes their order. Adjust the left panel width with the slider.
+3. Use **Copy order and width** to apply the setting to other unedited automatic shots with similar divider positions. Check those shots before applying. **Undo** reverses a change and **Cancel** leaves the cuts untouched.
+4. **Apply to cuts** updates the form only. Studio splits the affected cut at shot boundaries, leaving the selected audio ranges in place. Choose **Render this reel** or **Save changes**, then review the encoded draft. Approval is separate.
+
 ### Stack two views in a vertical Reel
+
+The first scan uses thumbnails. A second pass checks up to 12 full-resolution samples per selected landscape shot for a steady divider, detail on both sides and crossing boundaries from multi-person grids. An uncertain split stays wide and appears as **Check split** in the preview. This is a geometric check. A very faint divider can still be missed, and an uninterrupted edge in a background can resemble a divider. Check that faces and source text remain visible.
 
 With **Framing → Automatic**, Studio checks each landscape shot for two side-by-side views. It places the narrower view on top, or the left view when both are equal. Other shots keep their usual framing. After rendering, **Inside this cut** reports the count when Studio stacked at least one shot.
 
@@ -68,9 +107,13 @@ Choose **Style feedback** on a rendered Reel to see its estimated shot length, c
 | Self-improvement | One problem, a specific decision and its consequence | Centered speaker, fixed headline and short highlighted captions |
 | Interview | A question and an answer that keeps the speaker’s meaning | Centered close-up with timed red emphasis |
 
-Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. It estimates visual emphasis without tracking individual faces. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
+Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. In **Style & layout** or **Cuts**, choose **Follow active speaker**, **Smart zoom on speech**, or both. On supported Windows PCs, the local face detector combines mouth movement with speech energy. The camera follows confident turns and can ease into a close-up by up to 6.5%. The source and portrait preview share the same crop path. Overlapping voices, obstructed faces and room noise can make speaker estimates uncertain. Manual crops, split panels, highlights and graphics stay outside the automatic camera path. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
+
+The draft header shows the running Studio build and renderer version beside the build that produced the video. Re-render to apply new framing and caption logic to an older draft. Each build ID fingerprints the installed source, including unpacked editions.
 
 ## Compare the first 24 hours
+
+New renders retain their opening line, views actually used and caption language. Use the view and language filters to compare manually recorded results for similar published revisions. Older posts without this information remain in the unfiltered list.
 
 Open [24h results](http://127.0.0.1:8731/#results) from Studio or Published. Record actual first-day views and any available three-second retention, shares and saves. Retention is the percentage of video starts that reached three seconds. Leave unknown values blank. For a manual link, verify the posting time on Instagram. A local link-save time cannot establish a post’s age.
 

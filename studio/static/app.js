@@ -47,7 +47,7 @@ const canPublish = () => !!instagramName() && data.instagram.configured===true;
 const page = () => (location.hash.slice(1) || 'studio').split('/');
 const all = () => [...data.projects.flatMap(p=>p.reels.map(r=>({p,r}))), ...data.archive.map(r=>({r}))];
 const find = id => all().find(x=>x.r.id===id);
-const stage = (r,p) => p?.kind==='practice' && r.state==='review'?'Practice':r.state==='review'?'For review':label(r.state);
+const stage = (r,p) => r.state==='planned'?'Ready to frame':p?.kind==='practice' && r.state==='review'?'Practice':r.state==='review'?'For review':label(r.state);
 function notify(s) {
   const el=$('#toast'); el.textContent=s; el.hidden=false; clearTimeout(timer);
   timer=setTimeout(()=>el.hidden=true,4300);
@@ -57,9 +57,9 @@ function error(e){
   if(el){el.textContent=e.message;el.hidden=false;el.scrollIntoView({block:'nearest'});}
   else notify(e.message);
 }
-async function api(path, body) {
+async function api(path, body, signal) {
   const cfg=body ? {method:'POST',headers:{'X-Studio':'1','Content-Type':body instanceof File?'application/octet-stream':'application/json'},body:body instanceof File?body:JSON.stringify(body)}:{};
-  const res=await fetch('/api/'+path,cfg);
+  const res=await fetch('/api/'+path,{...cfg,signal});
   const obj=await res.json();
   if (!res.ok) throw Error(obj.error||'Studio could not finish that action.');
   return obj;
@@ -133,13 +133,17 @@ function studio(){
       <button type="button" data-do="appearance" aria-controls="appearance" aria-expanded="false">${icon('styles',17)}Style & layout${icon('down',14)}</button>
     </div>
     <div class="fields" id="brief" hidden>
-      <label>Speech language<select id="language"><option value="auto">Detect and translate to English</option><option value="en">English</option><option value="hi">Hindi or Hinglish to English</option></select></label>
+      <label>Speech language<select id="language"><option value="auto">Detect automatically</option><option value="en">English</option><option value="hi">Hindi or Hinglish</option></select></label>
+      ${captionControls()}
+      <p class="small" style="grid-column:1/-1">Stories are planned in English. Hindi captions keep English words as heard. Roman Hinglish uses local transliteration.</p>
+      <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="actionMode">Action highlights · Find movement, scene changes or sound peaks locally. Skip speech recognition and automatic subtitles.</label>
       <label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label>
       <label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label>
+      <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="previewFirst">Shortlist stories first. Listen, trim and preview shots in Library before rendering the reels you choose.</label>
       <label class="tick" id="frameChoice"><input type="checkbox" id="shareFrames">Share up to 24 sample frames with ChatGPT to guide visual selection.</label>
     </div>
-    <div id="appearance" hidden>${styleControls()}</div>
-    <div class="privacy">${icon('lock',14)}<span>ChatGPT receives the transcript, brief, style and scene timings. <span id="imagePolicy">Images stay local.</span> ${btn('privacy','Plan & privacy')}</span>
+    <div id="appearance" hidden>${styleControls()}${cameraControls({})}</div>
+    <div class="privacy">${icon('lock',14)}<span><span id="planningPolicy">ChatGPT receives the transcript, brief, style and scene timings.</span> <span id="imagePolicy">Images stay local.</span> ${btn('privacy','Plan & privacy')}</span>
       <span class="format">9:16 <i></i> 1080 × 1920</span>
     </div>
     <div class="fail" id="error" role="alert" hidden></div>
@@ -149,12 +153,32 @@ function studio(){
   <div id="tiles"></div>`;
   wave();choose(sourceKind);chooseStyle();list();
 }
+function cameraControls(plan){
+  return `<div class="fields">
+    <label class="tick"><input type="checkbox" id="followSpeaker" ${plan.follow_speaker?'checked':''}>Follow active speaker</label>
+    <label class="tick"><input type="checkbox" id="smartZoom" ${plan.smart_zoom?'checked':''}>Smart zoom on speech</label>
+    <p class="small" style="grid-column:1/-1">Uses face movement and sound on this PC for automatic crops. Smart zoom eases in up to 6.5% on speech. Stacked views and manual crops stay fixed.</p>
+  </div>`;
+}
+function cameraOptions(){
+  return {follow_speaker:$('#followSpeaker')?.checked===true,smart_zoom:$('#smartZoom')?.checked===true};
+}
 function describeOptions(){
   const form=$('#new');
   if(!form)return;
-  const edited=Boolean($('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||
+  const actionMode=$('#actionMode')?.checked===true;
+  if($('#planningPolicy'))$('#planningPolicy').textContent=actionMode?'Action mode uses local picture and sound measurements.':'ChatGPT receives the transcript, brief, style and scene timings.';
+  if(actionMode)$('#shareFrames').checked=false;
+  $('#shareFrames').disabled=$('#language').disabled=actionMode;
+  for(const key of ['#captionLanguage','#captionGlossary','#followSpeaker','#smartZoom']){
+    const input=$(key);
+    if(input)input.disabled=actionMode;
+  }
+  $('#focus').placeholder=actionMode?'Try fast movement, crowd reaction, reveal or score change':'What should viewers learn?';
+  const edited=Boolean(actionMode||$('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||$('#previewFirst')?.checked||
+    ($('#captionLanguage')?.value||'en')!=='en'||$('#captionGlossary')?.value.trim()||
     (sourceKind!=='practice'&&$('#credit').value.trim()));
-  const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||
+  const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||Object.values(cameraOptions()).some(Boolean)||
     ['#topic','#styleKind','#layout'].some(k=>$(k).value!=='auto'));
   $('[data-do=brief]').classList.toggle('custom',edited);
   $('[data-do=appearance]').classList.toggle('custom',styled);
@@ -174,8 +198,8 @@ function choose(kind){
   describeOptions();
 }
 const shelf={query:'',state:'all',order:'recent',layout:'grid'};
-const filters={all:'All statuses',review:'For review',approved:'Approved',published:'Published',
-  busy:'In progress',attention:'Needs attention',practice:'Practice'};
+const filters={all:'All statuses',planned:'Ready to frame',review:'For review',approved:'Approved',published:'Published',
+  busy:'In progress',attention:'Needs attention',practice:'Practice',skipped:'Skipped'};
 function reelStatus(r,p){
   if(r.state==='review'&&p?.kind==='practice')return 'practice';
   if(['rendering','posting','queued'].includes(r.state))return 'busy';
@@ -216,7 +240,7 @@ function library(view){
       <h1>${view==='library'?'Reel library':label(view)} <span id="total"></span></h1>
       <div class="tools">${view==='published'?go('results',icon('results')+'24h results','btn light'):''}
       ${go('studio',icon('plus')+'New Reels','btn primary')}</div></div>
-    ${view==='library'?'<div id="jobs" aria-live="polite"></div>':''}
+    ${view==='library'?'<div id="jobs" aria-live="polite"></div><div id="storyTools"></div>':''}
     <div class="toolbar">
       <label class="search">${icon('search',18)}<input type="search" id="reelSearch" placeholder="Search reels or sources" aria-label="Search reels or sources" value="${esc(shelf.query)}"></label>
       ${view==='library'?`<select id="reelFilter" aria-label="Filter by status">${options(filters,shelf.state)}</select>`:''}
@@ -244,6 +268,7 @@ function list(){
     if(jobs.dataset.prev!==content){jobs.innerHTML=content;jobs.dataset.prev=content;}
   }
   const rows=visibleReels(all(),view,shelf);
+  if(view==='library'&&$('#storyTools'))storyLibrary(rows);
   const count=$('#total');
   if(count)count.textContent=rows.length;
   const layout=view==='studio'?'grid':shelf.layout;
@@ -334,7 +359,7 @@ function cues(track,cuts){
       if(seen.has(w))continue;
       seen.add(w);
       if(!row||w.start-row.start>2.2||w.start-row.end>.45||row.tokens.length>=9||
-        row.edited||w.edited||w.phrase_start||/[.?!]$/.test(row.tokens.at(-1))){
+        row.edited||w.edited||w.phrase_start||/[.?!।॥]$/.test(row.tokens.at(-1))){
         row={start:w.start,end:w.end,tokens:[],edited:w.edited,issues:new Set()};
         rows.push(row);
       }
@@ -342,6 +367,10 @@ function cues(track,cuts){
       row.end=w.end;
       if(w.needs_review||w.probability!=null && w.probability<.55)row.issues.add('Uncertain wording');
       if(w.corrected)row.issues.add('Check name');
+      if(w.review_reason)row.issues.add(w.review_reason);
+      if(w.language_change)row.issues.add('Check language switch');
+      if(!w.edited&&/[0-9०-९]/.test(w.text))row.issues.add('Check number');
+      if(!w.edited&&/^(?:not|never|no|without|nahi|nahin|नहीं|नही|बिना|मत)[.,!?।॥]?$/i.test(w.text))row.issues.add('Check negative');
       if(!w.edited&&(w.estimated_time||w.end-w.start>1.15||w.end-w.start<.025))row.issues.add('Check timing');
     }
     const line=within.map(w=>w.text).join(' ').toLowerCase().replace(/[.,!?]/g,'');
@@ -351,7 +380,43 @@ function cues(track,cuts){
   }
   return rows;
 }
-let cueRows=[];
+let cueRows=[],phrasePositions=[];
+const intersects=(a,b)=>a.start<b.end&&b.start<a.end;
+function positionControl(c,i){
+  const value=phrasePositions.find(row=>intersects(c,row))?.band;
+  return `<label class="small">Position<select data-position="${i}" aria-label="Position of phrase at ${c.start.toFixed(2)} seconds">
+    <option value="">Auto</option><option value="raise" ${value==='raise'?'selected':''}>Higher</option>
+    <option value="lower" ${value==='lower'?'selected':''}>Lower</option></select></label>`;
+}
+function markerList(q){
+  const changes=q.transitions||[],issues=q.highlight_issues||[];
+  const group=(title,rows,buttons)=>rows.length?`<details class="reviewMarkers"><summary>${title} · ${rows.length}</summary>
+    <div>${rows.map((x,i)=>`<div class="tools small">${buttons(x,i)}</div>`).join('')}</div></details>`:'';
+  return group('Check framing changes',changes,(c,i)=>
+    btn('loopLayout/'+i,icon('play',13)+'Loop '+c.time.toFixed(2)+'s','btn light')+
+    esc((c.manual?'Manual':'Auto')+' · '+c.layout+(c.uncertain?' · Check split':'')))+
+    group('Check word highlights',issues,(x,i)=>
+      btn('loopWord/'+i,icon('play',13)+'Loop '+x.time.toFixed(2)+'s','btn light')+
+      `<span>${esc(x.word)} · ${esc(x.reason)}${x.delay==null?'':' · '+esc(x.delay)+' ms late'}</span>`+
+      btn('jumpWord/'+i,'Check phrase','link'));
+}
+function loopPreview(r,x){
+  $('.watch video')?.pause();
+  const start=Math.max(0,x.time-1),end=Math.min(r.duration,x.time+1.25);
+  showDialog('Render at '+x.time.toFixed(2)+'s',`<video class="renderLoop" controls playsinline preload="auto"
+    src="${esc(r.video)}#t=${start}"></video>
+    <p class="small">Looping ${start.toFixed(2)}–${end.toFixed(2)}s of the last render. ${esc(x.reason||x.layout)}</p>`);
+  const video=$('video',modal);
+  const repeat=()=>{
+    if(!video.isConnected)return;
+    video.currentTime=start;
+    video.play().catch(()=>{});
+  };
+  video.onloadedmetadata=repeat;
+  video.ontimeupdate=()=>{if(!video.paused&&video.currentTime>=end)repeat();};
+  video.onended=repeat;
+  modal.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();},{once:true});
+}
 function snippets(){
   if(!$('#cuts'))return;
   const cuts=segments();
@@ -373,7 +438,7 @@ function snippets(){
     <span class="small">${c.start.toFixed(2)}–${c.end.toFixed(2)}s</span>
     <span>${esc(c.tokens.join(' '))}</span>
     ${c.issues.size?`<span class="small warning">${esc([...c.issues].join(' · '))}</span>`:''}
-    <div class="tools">${btn('hear/'+i,'Listen')}${c.edited?'Corrected':btn('fix/'+i,'Correct')}</div></div>`).join('');
+    <div class="tools">${btn('hear/'+i,'Listen')}${c.edited?'Corrected':btn('fix/'+i,'Correct')}${positionControl(c,i)}</div></div>`).join('');
   $$('.clip').forEach((el,i)=>{
     const c=cuts[i];
     $('p',el).textContent=track.filter(w=>c.start<=(w.start+w.end)/2 && (w.start+w.end)/2<c.end).map(w=>w.text.trim()).join(' ').replace(/ ([.,!?])/g,'$1')||'No words in this range.';
@@ -392,12 +457,14 @@ function cutChecks(p,r){
     <div class="filmstrip" role="group" aria-label="Seek to a moment in the Reel">
       ${q.keyframes.map((k,i)=>btn('moment/'+i,`<span style="background-image:url('${esc(r.strip)}');background-position:${i*25}% center"></span>${k.time.toFixed(1)}s`,'moment')).join('')}
     </div>
+    ${markerList(q)}
     ${q.warnings.map(w=>`<p class="small warning">${esc(w)}</p>`).join('')}
     <details><summary>Render checks · Cover at ${q.cover.toFixed(2)}s</summary>
     ${p.source_story?`<p class="small"><strong>Source story</strong> · ${esc(p.source_story)}</p>`:''}
     <div class="checkFacts small">
       ${Number.isInteger(q.stacked_shots)&&q.stacked_shots>0?`<span>${q.stacked_shots} shot${q.stacked_shots===1?'':'s'} stacked vertically</span>`:''}
       <span>Audio checked against the cut</span>
+      ${q.framing_version===2?'<span>Framing v2</span>':''}
       <span>${q.shown} of ${q.words} words highlighted</span>
       ${q.retimed?`<span>${q.retimed} word timings adjusted</span>`:''}
       ${corrected?`<span>${corrected} caption words added or removed</span>`:''}
@@ -413,12 +480,13 @@ function editBar(p,r){
   return `<div class="editBar">
     <div class="editActions">
       <div class="tools">
-        <button class="btn dark" type="submit" id="save" ${r.state!=='failed'?'disabled':''}>${r.state==='failed'?'Retry render':'Save changes'}</button>
+        <button class="btn ${r.state==='planned'?'primary':'dark'}" type="submit" id="save" ${['failed','planned'].includes(r.state)?'':'disabled'}>${r.state==='planned'?'Render this reel':r.state==='failed'?'Retry render':'Save changes'}</button>
         ${r.state==='review'?'<button class="btn light" type="submit" id="rerender" title="Re-render with latest mix">Re-render</button>':''}
-        ${reviewable?btn('approve',live?'Approve & publish':'Approve & export','btn primary'):''}
+        ${reviewable?btn('export','Export only','btn primary'):''}
+        ${reviewable&&live?btn('approve','Approve & publish','btn light'):''}
         <span id="changes" class="small muted" role="status"></span>
       </div>
-      ${reviewable?`<p class="small">${live?'Approval queues a public Reel for @'+esc(data.instagram.username)+'.':'Approval saves local files. Live posting is disabled.'}</p>`:''}
+      ${reviewable?`<p class="small">${live?'Export only saves files locally. Approve & publish posts publicly to @'+esc(data.instagram.username)+'.':'Export only saves local files. Live posting is disabled.'}</p>`:''}
     </div>
     <div class="editSections" role="tablist" aria-label="Reel editor">
       ${Object.entries(sections).map(([key,title],i)=>`<button type="button" id="tab-${key}" role="tab"
@@ -461,7 +529,11 @@ function editor(p,r){
   const attr=k=>`name="${k}" value="${esc(f[k])}"`;
   return `<form id="edit" class="stack">
     ${editBar(p,r)}
+    ${storyControls(p,r)}
     <div class="editPane stack" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview">
+    ${r.state==='planned'?`<section class="panel stack"><h3>Check your framing</h3>
+      <p>Play the source and adjust individual shots before creating the MP4. Only this reel will render.</p>
+      <div class="tools">${btn('framing',icon('film',16)+'Preview shots','btn light')}</div></section>`:''}
     ${cutChecks(p,r)}
     <section class="panel"><div class="row"><h3>Story</h3>${Number.isFinite(f.score)?`<span class="badge">Story score ${f.score}/100</span>`:''}</div>
       ${f.reason?`<p class="small">${esc(f.reason)}</p>`:''}
@@ -474,25 +546,36 @@ function editor(p,r){
     <div class="editPane stack" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" hidden>
     <section class="panel">
       <div class="row"><h3>Source cuts</h3><span id="length" class="badge"></span></div>
+      <div class="tools">${btn('framing',icon('film',16)+'Preview shots','btn light')}<span class="small muted">Compare the source and 9:16 crop before rendering.</span></div>
       <p class="small">Start and end times in seconds. Up to 54 seconds of footage plus an optional closing card. Source length ${p.duration.toFixed(2)}s.</p>
       <p class="small">Set Crop to <strong>Auto</strong> to stack detected side-by-side views. Choose which side goes on top or select <strong>Full-height solo</strong> to center one speaker.</p>
+      ${p.action_mode?`<details><summary>Find another moment</summary>
+        <label>Look for movement, a reveal, a score change or a loud reaction
+        <input id="momentFocus" maxlength="350" value="${esc(p.focus)}"></label>
+        <p class="small">Matches use local picture and sound cues. Check the source before changing your edit.</p>
+        ${btn('findAction','Find moments','btn light')}</details>`:''}
+      ${p.action_mode?'':cameraControls(f)}
       <div id="cuts">${f.segments.map(cut).join('')}</div>
       <div class="tools">${btn('add','+ Add cut','btn light')}${out(r.track||'/media/'+p.id+'/words.json','Timed transcript '+icon('external',14))}</div>
     </section></div>
     <div class="editPane stack" id="pane-subtitles" role="tabpanel" aria-labelledby="tab-subtitles" hidden>
     <section class="panel"><h3>Subtitles</h3>
+      ${f.action_mode?'':captionControls(f)}
       <label>Text already in video<select name="subtitleMode">
       <option value="auto">Auto · protect embedded subtitles</option>
       <option value="source" ${f.embedded_ranges?.length===1&&f.embedded_ranges[0].start===0&&f.embedded_ranges[0].end===p.duration?'selected':''}>Keep source text only</option>
       <option value="generated" ${!f.cover_subtitles&&f.embedded_ranges?.length===0?'selected':''}>Always add generated subtitles</option>
-      <option value="cover" ${f.cover_subtitles?'selected':''}>Cover low source subtitles and add English</option>
+      <option value="cover" ${f.cover_subtitles?'selected':''}>Cover low source subtitles and add selected captions</option>
       ${f.embedded_ranges?.length&&!(f.embedded_ranges.length===1&&f.embedded_ranges[0].start===0&&f.embedded_ranges[0].end===p.duration)?'<option value="custom" selected>Keep reviewed source intervals</option>':''}
       </select></label>
-      <p class="small">Check names, numbers, negatives and language switches against the audio. English translations and word timings are estimates.</p>
+      <p class="small">Check names, numbers, negatives and language switches against the audio. Translations, spellings and timings are estimates.</p>
+      <div class="stack" id="languageEdits">
+      <p class="small">Move individual phrases higher or lower. Positions follow source times across cuts.</p>
       <details><summary>Review timed phrases<span id="flags"></span></summary><div id="phrases"></div></details>
       <div class="stack" id="corrections">${(f.subtitle_edits||[]).map(replacement).join('')}</div>
       <div class="tools">${btn('correct','+ Timed correction','btn light')}</div>
-      <p class="small">Corrections replace words inside the chosen source times for this Reel only. Save changes to render and review.</p>
+      <p class="small">Corrections apply to this caption language and reel only. Times refer to the source recording.</p>
+      </div>
     </section></div>
     <div class="editPane stack" id="pane-picture" role="tabpanel" aria-labelledby="tab-picture" hidden>
     <section class="panel"><h3>Picture & caption</h3>
@@ -523,8 +606,10 @@ function review(id){
   current=find(id); words=[];
   if(!current?.p){location.hash='library';return;}
   const {r,p}=current;
+  phrasePositions=[...(r.plan?.caption_positions||[])];
   const waiting=p.activity||['rendering','queued','posting'].includes(r.state);
-  const editing=['failed','review'].includes(r.state);
+  if(!waiting&&r.state==='skipped')return skippedStory(p,r);
+  const editing=['planned','failed','review'].includes(r.state);
   const title=waiting?(['posting','queued'].includes(r.state)?'Publishing Reel':'Preparing Reel'):r.plan?.title||'Untitled Reel';
   const feedback=!waiting&&r.video&&['review','approved','published'].includes(r.state);
   const styleName=feedback&&data.styles?.profiles?.[r.plan?.style_kind||p.style?.kind]?.label;
@@ -540,12 +625,18 @@ function review(id){
       <span>${esc(p.title)}</span>
       ${p.url?out(p.url,'View source '+icon('external',13)):'<span>Local file</span>'}
       ${p.engine?`<span>${esc(p.engine)}</span>`:''}
+      ${data.build?`<span>Studio ${esc(data.build)} · Renderer v${esc(data.renderer)}</span>`:''}
+      ${r.video?`<span class="${r.build===data.build?'':'warning'}">${r.build?
+        'Rendered on '+esc(r.build)+' · v'+esc(r.renderer):'Older render · build unknown'}</span>`:''}
     </div>
     </div>
     <div class="split reviewSplit"><aside class="watch" aria-label="Reel preview">
     ${r.video&&r.state!=='rendering'?`<video controls playsinline preload="metadata" aria-label="Reel preview" poster="${esc(r.poster)}" src="${esc(r.video)}"></video>
      <div class="row"><span class="small">1080 × 1920 · ${dur(r.duration)}</span>
-     <a class="btn light" href="${esc(r.video)}?download" download>Download MP4</a></div>`:'<p>Preview available after rendering</p>'}
+     <a class="btn light" href="${esc(r.video)}?download" download>Download MP4</a></div>`:r.state==='planned'&&!waiting?
+      `<p>Source footage</p><video class="source" controls playsinline preload="metadata" aria-label="First source cut"
+        src="/media/${esc(p.id)}/source.mp4#t=${Number(r.plan.segments[0].start)},${Number(r.plan.segments[0].end)}"></video>
+      <span class="small">First proposed cut. Preview shots to check the entire selection.</span>`:'<p>Preview available after rendering</p>'}
     </aside><div class="stack reviewBody">
       <p id="error" role="alert" class="fail" ${r.error?'':'hidden'}>${esc(r.error)}</p>
       ${waiting?job(p)||'<p class="hint">Progress will update automatically.</p>':editing?(p.kind==='practice'?'<div class="hint">Practice edit · You can adjust and download this Reel. Publishing is disabled.</div>':'')+editor(p,r):approved(p,r)}
@@ -557,7 +648,7 @@ function review(id){
       if(!res.ok)throw Error('Cannot load the timed transcript. Check the project media.');
       return res.json();
     }).then(w=>{
-      if(current?.r===r){words=r.plan.subtitle_words||w;snippets();}
+      if(current?.r===r&&!current.captionLanguage){words=r.plan.subtitle_words||w;snippets();}
     }).catch(e=>{if(current?.r===r)error(e);});
     snippets();
   }
@@ -565,22 +656,26 @@ function review(id){
 function markDirty(){
   if(dirty)return;
   dirty=true; $('#save').disabled=false; $('#changes').textContent='Unsaved changes';
-  const b=$('[data-do=approve]');if(b)b.disabled=true;
+  for(const op of ['approve','export']){
+    const b=$('[data-do='+op+']');if(b)b.disabled=true;
+  }
+  const skip=$('[data-do^="storySkip/"]');if(skip)skip.disabled=true;
   if($('#rerender'))$('#rerender').disabled=true;
 }
 function draw(){
   dirty=false;current=null;
   if(modal.open)modal.close();
   const [view,id]=page();
-  const section=view==='reel'?'library':view;
+  const section=['reel','shortlist'].includes(view)?'library':view;
   const names={studio:'Studio',library:'Library',styles:'Styles',approved:'Approved',published:'Published',results:'24h results'};
-  document.title=`${view==='reel'?'Review reel':view==='setup'?'Connections':names[view]||'Studio'} · VOIDCLIPS`;
+  document.title=`${view==='reel'?'Review reel':view==='shortlist'?'Story shortlist':view==='setup'?'Connections':names[view]||'Studio'} · VOIDCLIPS`;
   $('#sections').innerHTML=Object.entries(names).map(([k,v])=>
     `<button type="button" data-go="${k}" ${section===k?'aria-current="page"':''}>${icon(k,17)}${v}</button>`).join('');
   const active=$('#sections [aria-current]');
   if(active&&$('#sections').scrollWidth>$('#sections').clientWidth)
     $('#sections').scrollLeft=active.offsetLeft-10;
   if(view==='studio')studio();
+  else if(view==='shortlist')showShortlist(id);
   else if(view==='reel')review(id);
   else if(view==='styles')styleLibrary();
   else if(view==='results')showResults().catch(error);
@@ -607,7 +702,8 @@ async function refresh(full=false){
     else if(found?.p?.activity&&!changed){
       const progress=$('.reviewBody .job');
       if(progress)progress.outerHTML=job(found.p);
-    }else list();
+    }else if(page()[0]==='shortlist'&&!modal.open&&!locked)showShortlist(page()[1]);
+    else list();
     const busy=data.projects.some(p=>p.activity||p.state==='working'||p.reels.some(r=>['queued','posting','rendering'].includes(r.state)));
     poll=setTimeout(()=>refresh(),busy?1900:15000);
   }catch(e){
@@ -649,7 +745,13 @@ async function create(form){
   fields.layout=$('#layout').value;
   fields.style_reference=$('#styleReference').value;
   fields.use_preferences=$('#usePreferences').checked;
-  fields.share_frames=$('#shareFrames').checked;
+  fields.action_mode=$('#actionMode')?.checked===true;
+  fields.share_frames=!fields.action_mode&&$('#shareFrames').checked;
+  fields.preview_first=$('#previewFirst')?.checked===true;
+  Object.assign(fields,cameraOptions());
+  fields.caption_language=$('#captionLanguage')?.value||'en';
+  fields.glossary=$('#captionGlossary')?.value||'';
+  if(fields.action_mode)Object.assign(fields,{caption_language:'en',glossary:'',follow_speaker:false,smart_zoom:false});
   try{
     b.disabled=true;
     form.inert=true;
@@ -665,35 +767,42 @@ async function create(form){
     await api('create',fields);
     if(form.isConnected){
       form.reset();
+      if($('#captionGlossary'))try{$('#captionGlossary').value=localStorage.getItem('voidclips-glossary')||'';}catch{}
       $('#styleReference',form).value='';
       choose(sourceKind);chooseStyle();
     }
     await refresh();
-    notify('Project added to the queue');
+    notify(fields.preview_first?'Project added. Open the shortlist in Library after planning.':'Project added to the queue');
   }finally{
     form.inert=false;form.removeAttribute('aria-busy');
     b.disabled=false;b.innerHTML=old;
   }
 }
-function confirmDialog(held){
-  const {p,r}=current, live=canPublish(), name=instagramName();
+function confirmDialog(held,localOnly=false){
+  const {p,r}=current, live=!localOnly&&canPublish(), name=live?instagramName():'';
   if(dirty||p.kind==='practice'||(held&&!live))return;
-  const verb=live?(held?'Publish this export':'Approve & publish'):'Approve & export';
+  const verb=live?(held?'Publish this export':'Approve & publish'):'Export only';
   showDialog(live?`Publish to @${name}?`:'Save this export?',`<form class="stack" id="${held?'publish':'approve'}" data-live="${live}" data-target="${esc(name)}">
     <h3>${esc(r.plan.title)} · v${r.rev}</h3><pre>${esc(r.plan.caption)}</pre>
     ${live&&data.instagram.requires_video_url?'<label>Public HTTPS link to this exact MP4<input type="url" name="url" required></label>':''}
     <label class="tick"><input type="checkbox" required>I reviewed this video, its subtitles and caption and have permission to share it.${live?' Publish it publicly on '+instagramHandle()+' now.':''}</label>
-    <p class="small">${live?'Studio checks the account and recent posts, uploads once and saves the Instagram link.':'Meta is disconnected. This saves an MP4, cover and caption locally. Connecting later will not post this export.'}</p>
+    <p class="small">${live?'Studio checks the account and recent posts, uploads once and saves the Instagram link.':'This saves an MP4, cover and caption locally. Posting requires a separate confirmation.'}</p>
     <button class="btn primary">${verb}</button></form>`);
 }
 async function act(action,button){
   const [op,j]=action.split('/'),i=Number(j);
+  if(op.startsWith('story'))return storyAction(op,j,button);
   if(['youtube','local','practice'].includes(op)){
     if(sourceKind!==op)choose(op);
     return;
   }
   if(op==='close'){modal.close();return;}
+  if(op==='rememberNames')return rememberNames();
   if(op==='privacy'){
+    if($('#actionMode')?.checked){
+      showDialog('Local action highlights','<p>Studio finds motion, sound peaks and changes near the edges of the screen. The focus field weights those cues. It cannot read scores or identify specific game events. Review each result before exporting.</p>');
+      return;
+    }
     showDialog('Plan & privacy',`<p>Planning uses your current ChatGPT plan through Codex. Usage limits apply.</p>
       <p>Studio sends the title, transcript, brief, selected style guidance and scene timings to ChatGPT. You can include up to 24 sample images in the editing brief.</p>
       <p>Editing keeps the source video, audio and drafts on this device. Generating a reel does not approve or publish it.</p>
@@ -734,13 +843,48 @@ async function act(action,button){
     return;
   }
   const {r,p}=current;
+  if(op==='findAction'){
+    const target=current;
+    const {matches}=await api('moments',{id:p.id,rid:r.id,rev:r.rev,focus:$('#momentFocus').value});
+    if(current!==target)return;
+    $('.watch video')?.pause();
+    if(!matches.length)throw Error('No other distinct moments were found. Adjust the cut times manually.');
+    showDialog('Source moments',matches.map((m,k)=>{
+      const {start,end}=m.segments[0];
+      return `<section><h3>${esc(m.title)}</h3><p class="small">${esc(m.reason)}</p>
+        <video class="source" controls playsinline preload="none" src="/media/${esc(p.id)}/source.mp4#t=${start},${end}"></video>
+        <button type="button" class="btn light" data-alternative="${k}">Replace cuts with ${start}–${end}s</button></section>`;
+    }).join(''));
+    $$('[data-alternative]',modal).forEach(b=>b.onclick=()=>{
+      if(target!==current||!confirm('Replace the current cuts? Review the title and Instagram caption before saving.'))return;
+      refreshCuts(matches[Number(b.dataset.alternative)].segments);
+      modal.close();
+    });
+    return;
+  }
+  if(op==='framing')return reviewFraming();
+  if(op==='loopLayout'||op==='loopWord'){
+    return loopPreview(r,op==='loopLayout'?r.checks.transitions[i]:r.checks.highlight_issues[i]);
+  }
+  if(op==='jumpWord'){
+    const target=r.checks.highlight_issues[i].source;
+    const idx=cueRows.findIndex(c=>target>=c.start-.001&&target<c.end);
+    if(idx<0)throw Error('This word is outside the current transcript. Check your edits or reload.');
+    $('#tab-subtitles').click();
+    $('#phrases').closest('details').open=true;
+    const row=$$('.phrase',$('#phrases'))[idx];
+    row.scrollIntoView({block:'center'});
+    $('button',row).focus({preventScroll:true});
+    return;
+  }
+  if(op==='previewNames')return previewLanguage();
   if(op==='moment'){
     const player=$('.watch video');
     player.currentTime=r.checks.keyframes[i].time;
     if(window.innerWidth<=820)player.scrollIntoView({block:'center'});
     return;
   }
-  if(['approve','publish'].includes(op)){confirmDialog(op==='publish');return;}
+  if(['export','approve','publish'].includes(op)){confirmDialog(op==='publish',op==='export');return;}
   if(op==='revoke'){await update('revoke');return;}
   if(op==='copy'){await clipboard(r.plan.caption);return;}
   if(op==='refresh_link'){await update('refresh_link');return;}
@@ -789,6 +933,12 @@ document.addEventListener('input',e=>{
     describeOptions();
   }
   if(e.target.id==='reelSearch'){shelf.query=e.target.value;list();}
+  if(e.target.dataset?.position!=null){
+    const c=cueRows[Number(e.target.dataset.position)];
+    phrasePositions=phrasePositions.filter(row=>!intersects(c,row));
+    if(e.target.value)phrasePositions.push({start:c.start,end:c.end,band:e.target.value});
+    phrasePositions.sort((a,b)=>a.start-b.start);
+  }
   if(e.target.name==='crop'){
     const width=$('[data-split]',e.target.closest('.clip'));
     width.parentElement.hidden=width.disabled=!stackedCrop(e.target.value);
@@ -833,13 +983,25 @@ document.addEventListener('submit',async e=>{
       case 'saveStyle':await saveStyle(form,body);break;
       case 'recordResult':await saveResult(form,body);break;
       case 'edit':
+        if(current.loadingCaptions)throw Error('Wait for the caption preview to finish.');
+        if(current.captionVersions)body.subtitle_versions=current.captionVersions;
         delete body.start;delete body.end;delete body.crop;
+        Object.assign(body,cameraOptions());
         body.subtitle_edits=changes();
+        body.caption_positions=phrasePositions;
         body.cover_subtitles=body.subtitleMode==='cover';
         body.embedded_ranges=({auto:null,source:[{start:0,end:current.p.duration}],generated:[],cover:[],custom:current.r.plan.embedded_ranges})[body.subtitleMode];
         delete body.subtitleMode;
         body.accent=body.accent.toUpperCase();body.segments=segments();
-        await update('edit',{plan:body,rerender:e.submitter?.id==='rerender'});notify('Changes saved');break;
+        if(e.submitter?.id==='saveStory'){
+          const project=current.p.id;
+          await update('save_story',{plan:body});
+          if(current?.p.id===project)location.hash='shortlist/'+project;
+          notify('Draft saved without rendering.');
+        }else{
+          await update('edit',{plan:body,rerender:e.submitter?.id==='rerender'});notify('Changes saved');
+        }
+        break;
       case 'approve':
       case 'publish': {
         const live=form.dataset.live==='true', target=form.dataset.target||'';

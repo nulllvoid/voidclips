@@ -153,6 +153,8 @@ def decisions(plan, scan, words=()):
     eligible = [s for s in chosen if .08<=s[1]<=max(1.,offset*.68)]
     cover = max(eligible or chosen or [(0,min(.4,offset/2),0)],
                 key=lambda item:item[0]-12*item[1]/offset)
+    from .render import FPS
+    last_frame=max(0,round(offset*FPS)-1)/FPS
     keys = []
     for n in range(5):
         lo,hi=offset*n/5,offset*(n+1)/5
@@ -160,6 +162,7 @@ def decisions(plan, scan, words=()):
         if n==0: hi=min(hi,1.2)
         if n==4: lo=max(lo,offset-1.25)
         t=max((item for item in pool if lo<=item[1]<hi),default=(0,(lo+hi)/2,None))[1]
+        t=min(t,last_frame)
         base,a,b=next(w for w in reversed(windows) if w[0]<=t)
         keys.append(dict(time=round(t,3),source=round(min(b,t-base+a),3)))
     # A manual order still uses the detected divider unless its width was specified.
