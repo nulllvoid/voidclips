@@ -311,18 +311,12 @@ def encode(p,r,words,progress):
             plan['segments']=new
             metadata['adjustments']=sum(c!=d for c,d in zip(old,new))
             metadata['warnings'].extend(warnings)
-        if p['duration']>750 or scan.get('split_version') != 1 or not scan['shots']:
-            # Revisit only selected footage for sparse overviews and pre-stack projects.
-            # Merge overlapping source windows so a repeated excerpt has one schedule.
-            windows = []
-            for cut in sorted(plan['segments'], key=lambda c: c['start']):
-                a,b = cut['start'],cut['end']
-                if windows and a <= windows[-1][1]:
-                    windows[-1] = (windows[-1][0], max(windows[-1][1],b))
-                else:
-                    windows.append((a,b))
-            scan=dict(shots=[s for a,b in windows for s in
-                shots.analyze(media,start=a,end=b)['shots']])
+        if p['duration']>750 or scan.get('split_version') != shots.SPLIT_VERSION or not scan['shots']:
+            try:
+                scan = shots.selected(media, plan['segments'])
+            except ValueError:
+                # Keep the cached framing if a selected window has no usable samples.
+                metadata['warnings'].append('Could not check for split screens. Review the framing.')
         decisions=finishing.decisions(plan,scan,aligned if not plan.get('subtitle_edits') else ())
         write(track,aligned)
         words=aligned

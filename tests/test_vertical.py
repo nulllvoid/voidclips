@@ -2,10 +2,10 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import av
-from PIL import Image
+from PIL import Image, ImageChops
 
 from studio import alignment, finishing, projects, render, shots, source, vertical
 from test_split_detection import studio_frame
@@ -70,11 +70,17 @@ class VerticalTests(TestCase):
                 self.assertEqual(comp.cover(raw,False,0).size,(1080,1920))
                 clean = vertical.compose(raw,vertical.View(.35),True)
                 captioned = comp.body(raw,False,1.5)
-                from PIL import ImageChops
                 box = ImageChops.difference(clean,captioned).getbbox()
                 self.assertIsNotNone(box)
                 self.assertGreater(box[1],800)
                 self.assertLess(box[3],1160)
+
+    def test_overlapping_and_reordered_windows_are_only_decoded_once(self):
+        cuts = [dict(start=a,end=b) for a,b in [(8,9),(1,4),(3,5),(2,3),(5,6)]]
+        with patch.object(shots, "analyze", return_value=dict(shots=[])) as scan:
+            shots.selected("source.mp4", cuts)
+        self.assertEqual(scan.call_args_list,[call("source.mp4",start=1,end=6),
+                                              call("source.mp4",start=8,end=9)])
 
     def test_native_render_rescans_old_project_and_switches_back_to_solo(self):
         root = Path(self.enterContext(TemporaryDirectory()))

@@ -8,6 +8,7 @@ import av
 import numpy as np
 
 
+SPLIT_VERSION = 1
 _WIDTH, _HEIGHT = 160, 90
 _X = (np.arange(_WIDTH)+.5)/_WIDTH
 
@@ -256,7 +257,19 @@ def analyze(path: Path, *, start=0., end=None, progress=None) -> dict:
                 shots[-1]["split"] = split
     if progress:
         progress(1.)
-    return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots,split_version=1)
+    return dict(duration=round(duration,3),start=round(start,3),end=round(end,3),shots=shots,split_version=SPLIT_VERSION)
+
+
+def selected(path, segments):
+    """Revisit selected footage for sparse overviews and older projects."""
+    windows = []
+    for cut in sorted(segments, key=lambda c: c["start"]):
+        a,b = cut["start"],cut["end"]
+        if windows and a <= windows[-1][1]:
+            windows[-1] = (windows[-1][0], max(windows[-1][1],b))
+        else:
+            windows.append((a,b))
+    return dict(shots=[s for a,b in windows for s in analyze(path,start=a,end=b)["shots"]])
 
 
 def best_frames(timeline, limit=8):
