@@ -133,7 +133,9 @@ function studio(){
       <button type="button" data-do="appearance" aria-controls="appearance" aria-expanded="false">${icon('styles',17)}Style & layout${icon('down',14)}</button>
     </div>
     <div class="fields" id="brief" hidden>
-      <label>Speech language<select id="language"><option value="auto">Detect and translate to English</option><option value="en">English</option><option value="hi">Hindi or Hinglish to English</option></select></label>
+      <label>Speech language<select id="language"><option value="auto">Detect automatically</option><option value="en">English</option><option value="hi">Hindi or Hinglish</option></select></label>
+      ${captionControls()}
+      <p class="small" style="grid-column:1/-1">Stories are planned in English. Hindi captions keep English words as heard. Roman Hinglish uses local transliteration.</p>
       <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="actionMode">Action highlights · Find movement, scene changes or sound peaks locally. Skip speech recognition and automatic subtitles.</label>
       <label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label>
       <label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label>
@@ -168,8 +170,13 @@ function describeOptions(){
   if($('#planningPolicy'))$('#planningPolicy').textContent=actionMode?'Action mode uses local picture and sound measurements.':'ChatGPT receives the transcript, brief, style and scene timings.';
   if(actionMode)$('#shareFrames').checked=false;
   $('#shareFrames').disabled=$('#language').disabled=actionMode;
+  for(const key of ['#captionLanguage','#captionGlossary','#followSpeaker','#smartZoom']){
+    const input=$(key);
+    if(input)input.disabled=actionMode;
+  }
   $('#focus').placeholder=actionMode?'Try fast movement, crowd reaction, reveal or score change':'What should viewers learn?';
   const edited=Boolean(actionMode||$('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||$('#previewFirst')?.checked||
+    ($('#captionLanguage')?.value||'en')!=='en'||$('#captionGlossary')?.value.trim()||
     (sourceKind!=='practice'&&$('#credit').value.trim()));
   const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||Object.values(cameraOptions()).some(Boolean)||
     ['#topic','#styleKind','#layout'].some(k=>$(k).value!=='auto'));
@@ -352,7 +359,7 @@ function cues(track,cuts){
       if(seen.has(w))continue;
       seen.add(w);
       if(!row||w.start-row.start>2.2||w.start-row.end>.45||row.tokens.length>=9||
-        row.edited||w.edited||w.phrase_start||/[.?!]$/.test(row.tokens.at(-1))){
+        row.edited||w.edited||w.phrase_start||/[.?!।]$/.test(row.tokens.at(-1))){
         row={start:w.start,end:w.end,tokens:[],edited:w.edited,issues:new Set()};
         rows.push(row);
       }
@@ -360,6 +367,10 @@ function cues(track,cuts){
       row.end=w.end;
       if(w.needs_review||w.probability!=null && w.probability<.55)row.issues.add('Uncertain wording');
       if(w.corrected)row.issues.add('Check name');
+      if(w.review_reason)row.issues.add(w.review_reason);
+      if(w.language_change)row.issues.add('Check language switch');
+      if(!w.edited&&/[0-9०-९]/.test(w.text))row.issues.add('Check number');
+      if(!w.edited&&/^(?:not|never|no|without|nahi|nahin|नहीं|नही|बिना|मत)[.,!?।]?$/i.test(w.text))row.issues.add('Check negative');
       if(!w.edited&&(w.estimated_time||w.end-w.start>1.15||w.end-w.start<.025))row.issues.add('Check timing');
     }
     const line=within.map(w=>w.text).join(' ').toLowerCase().replace(/[.,!?]/g,'');
@@ -543,25 +554,28 @@ function editor(p,r){
         <input id="momentFocus" maxlength="350" value="${esc(p.focus)}"></label>
         <p class="small">Matches use local picture and sound cues. Check the source before changing your edit.</p>
         ${btn('findAction','Find moments','btn light')}</details>`:''}
-      ${cameraControls(f)}
+      ${p.action_mode?'':cameraControls(f)}
       <div id="cuts">${f.segments.map(cut).join('')}</div>
       <div class="tools">${btn('add','+ Add cut','btn light')}${out(r.track||'/media/'+p.id+'/words.json','Timed transcript '+icon('external',14))}</div>
     </section></div>
     <div class="editPane stack" id="pane-subtitles" role="tabpanel" aria-labelledby="tab-subtitles" hidden>
     <section class="panel"><h3>Subtitles</h3>
+      ${f.action_mode?'':captionControls(f)}
       <label>Text already in video<select name="subtitleMode">
       <option value="auto">Auto · protect embedded subtitles</option>
       <option value="source" ${f.embedded_ranges?.length===1&&f.embedded_ranges[0].start===0&&f.embedded_ranges[0].end===p.duration?'selected':''}>Keep source text only</option>
       <option value="generated" ${!f.cover_subtitles&&f.embedded_ranges?.length===0?'selected':''}>Always add generated subtitles</option>
-      <option value="cover" ${f.cover_subtitles?'selected':''}>Cover low source subtitles and add English</option>
+      <option value="cover" ${f.cover_subtitles?'selected':''}>Cover low source subtitles and add selected captions</option>
       ${f.embedded_ranges?.length&&!(f.embedded_ranges.length===1&&f.embedded_ranges[0].start===0&&f.embedded_ranges[0].end===p.duration)?'<option value="custom" selected>Keep reviewed source intervals</option>':''}
       </select></label>
-      <p class="small">Check names, numbers, negatives and language switches against the audio. English translations and word timings are estimates.</p>
-      <p class="small">Move an individual phrase higher or lower if it covers an important detail. Positions follow source times across cuts. Review after rendering.</p>
+      <p class="small">Check names, numbers, negatives and language switches against the audio. Translations, spellings and timings are estimates.</p>
+      <div class="stack" id="languageEdits">
+      <p class="small">Move individual phrases higher or lower. Positions follow source times across cuts.</p>
       <details><summary>Review timed phrases<span id="flags"></span></summary><div id="phrases"></div></details>
       <div class="stack" id="corrections">${(f.subtitle_edits||[]).map(replacement).join('')}</div>
       <div class="tools">${btn('correct','+ Timed correction','btn light')}</div>
-      <p class="small">Corrections replace words inside the chosen source times for this Reel only. Save changes to render and review.</p>
+      <p class="small">Corrections apply to this caption language and reel only. Times refer to the source recording.</p>
+      </div>
     </section></div>
     <div class="editPane stack" id="pane-picture" role="tabpanel" aria-labelledby="tab-picture" hidden>
     <section class="panel"><h3>Picture & caption</h3>
@@ -634,7 +648,7 @@ function review(id){
       if(!res.ok)throw Error('Cannot load the timed transcript. Check the project media.');
       return res.json();
     }).then(w=>{
-      if(current?.r===r){words=r.plan.subtitle_words||w;snippets();}
+      if(current?.r===r&&!current.captionLanguage){words=r.plan.subtitle_words||w;snippets();}
     }).catch(e=>{if(current?.r===r)error(e);});
     snippets();
   }
@@ -735,6 +749,9 @@ async function create(form){
   fields.share_frames=!fields.action_mode&&$('#shareFrames').checked;
   fields.preview_first=$('#previewFirst')?.checked===true;
   Object.assign(fields,cameraOptions());
+  fields.caption_language=$('#captionLanguage')?.value||'en';
+  fields.glossary=$('#captionGlossary')?.value||'';
+  if(fields.action_mode)Object.assign(fields,{caption_language:'en',glossary:'',follow_speaker:false,smart_zoom:false});
   try{
     b.disabled=true;
     form.inert=true;
@@ -750,6 +767,7 @@ async function create(form){
     await api('create',fields);
     if(form.isConnected){
       form.reset();
+      if($('#captionGlossary'))try{$('#captionGlossary').value=localStorage.getItem('voidclips-glossary')||'';}catch{}
       $('#styleReference',form).value='';
       choose(sourceKind);chooseStyle();
     }
@@ -779,6 +797,7 @@ async function act(action,button){
     return;
   }
   if(op==='close'){modal.close();return;}
+  if(op==='rememberNames')return rememberNames();
   if(op==='privacy'){
     if($('#actionMode')?.checked){
       showDialog('Local action highlights','<p>Studio finds motion, sound peaks and changes near the edges of the screen. The focus field weights those cues. It cannot read scores or identify specific game events. Review each result before exporting.</p>');
@@ -857,6 +876,7 @@ async function act(action,button){
     $('button',row).focus({preventScroll:true});
     return;
   }
+  if(op==='previewNames')return previewLanguage();
   if(op==='moment'){
     const player=$('.watch video');
     player.currentTime=r.checks.keyframes[i].time;
@@ -962,6 +982,8 @@ document.addEventListener('submit',async e=>{
       case 'saveStyle':await saveStyle(form,body);break;
       case 'recordResult':await saveResult(form,body);break;
       case 'edit':
+        if(current.loadingCaptions)throw Error('Wait for the caption preview to finish.');
+        if(current.captionVersions)body.subtitle_versions=current.captionVersions;
         delete body.start;delete body.end;delete body.crop;
         Object.assign(body,cameraOptions());
         body.subtitle_edits=changes();

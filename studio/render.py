@@ -17,6 +17,7 @@ from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont
 
 from . import captions, vertical, visuals, camera as speaker_camera
 from .review import Review
+from . import indic
 from .source import command, media_environment
 
 TOOLS = Path(__file__).resolve().parents[1] / ".tools"
@@ -145,7 +146,7 @@ def _phrases(cuts, words, max_words=6):
                 group.append((old[0], stop, old[2] + token))
                 continue
             if group and (t-group[-1][1] > .4 or t-group[0][0] > 2.0 or
-                          len(group) >= max_words or group[-1][2].endswith((".", "!", "?", ";", ":")) or
+                          len(group) >= max_words or group[-1][2].endswith((".", "!", "?", ";", ":", "।")) or
                           cap_font.getlength(" ".join(x[2] for x in group) + " " + token) > 1380):
                 # Don't split a number from its unit or strand a short function word.
                 tail = group[-1][2].lower()
@@ -164,6 +165,8 @@ def _phrases(cuts, words, max_words=6):
 
 def _subtitle(group, idx, accent, layout="standard", reveal=False):
     text = " ".join(x[2] for x in group)
+    if indic.DEVANAGARI.search(text):
+        return indic.subtitle(group,idx,accent,layout,reveal)
     if layout == "speaker":
         text = text.upper()
     face, size = ("impact",88) if layout=="speaker" else ("seguibl",76)

@@ -36,6 +36,7 @@ const code=readFileSync('studio/static/app.js','utf8').replace('refresh(true);he
 vm.runInContext(readFileSync('studio/static/styles.js','utf8'),ctx);
 vm.runInContext(readFileSync('studio/static/results.js','utf8'),ctx);
 vm.runInContext(readFileSync('studio/static/shortlist.js','utf8'),ctx);
+vm.runInContext(readFileSync('studio/static/languages.js','utf8'),ctx);
 vm.runInContext(code,ctx);
 const run=s=>vm.runInContext(s,ctx);
 const field=(id,value='')=>nodes['#'+id]=record({id,value});
@@ -387,9 +388,14 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   assert.equal(player.scrolled,true,'On a small screen the chosen frame should come into view.');
   assert.equal(submitted.length,2);
   delete nodes['.watch video'];
-  const cue=(text)=>run("cues("+JSON.stringify(text.split(' ').map((text,i)=>({text,start:i*.2,end:(i+1)*.2})))+",[{start:0,end:10}]).some(c=>c.issues.size)");
+  const cue=(text)=>run("cues("+JSON.stringify(text.split(' ').map((text,i)=>({text,start:i*.2,end:(i+1)*.2})))+",[{start:0,end:10}]).some(c=>[...c.issues].some(i=>i.startsWith('Repeated phrase')))");
   assert.equal(cue("decides what to show and what to show."),true);
   assert.equal(cue("decides what to show and what NOT to show."),false);
+  assert.ok(run("cues([{text:'नहीं',start:0,end:1}],[{start:0,end:1}])[0].issues.has('Check negative')"));
+  assert.ok(run("cues([{text:'₹२०',start:0,end:1}],[{start:0,end:1}])[0].issues.has('Check number')"));
+  assert.match(run("captionControls({caption_language:'roman',glossary:'<bad>'})"),/value="roman" selected/);
+  assert.match(run("captionControls({glossary:'<bad>'})"),/&lt;bad&gt;/);
+  assert.match(run("captionControls()"),/Devanagari/);
   assert.equal(run("cues([{text:'feeling',start:0,end:1.8,probability:.2}],[{start:0,end:2}])[0].issues.size"),2);
   run(`data.styles={profiles:{meme:{label:"Meme",pace:'fast',opening:'none',ending:'natural',caption_words:3,advice:'Keep the joke.'}},
     topics:{auto:'Automatic',relatable:'Relatable',fitness:'Workout',mindset:'Personal habits'},
@@ -452,6 +458,7 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   await creatorChecks();
   await recoveryChecks();
   await framingChecks();
+  await captionChecks();
   console.log('Offline Studio UI checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
@@ -506,6 +513,35 @@ async function shortlistChecks(){
     run('storyRequest=enqueueStory');
     delete groups['[data-pick]:checked'];
   }
+}
+
+async function captionChecks(){
+  const language=field('captionLanguage','hi');
+  field('captionGlossary','Shivum = Shivam');
+  field('languageStatus');field('languageEdits');
+  const edits=field('corrections');
+  run(`current={p:{id:'project'},r:{id:'reel',rev:7,plan:{caption_language:'en'}}};
+    changes=()=>[{start:0,end:1,text:'English correction'}];
+    api=async(path,body)=>{submitted.push({path,body});return {words:[{text:'नहीं'}]};};
+    snippets=()=>{};markDirty=()=>{dirty=true;};dirty=false;`);
+  await run('previewLanguage()');
+  assert.deepEqual(JSON.parse(JSON.stringify(submitted.at(-1))),{path:'captions',body:{
+    id:'project',rid:'reel',rev:7,caption_language:'hi',glossary:'Shivum = Shivam'
+  }});
+  assert.equal(edits.innerHTML,'');
+  assert.equal(run('words[0].text'),'नहीं');
+  assert.equal(run('current.captionVersions.en[0].text'),'English correction');
+  assert.ok(run('dirty'));
+  language.value='en';
+  run("changes=()=>[]");
+  await run('previewLanguage()');
+  assert.match(edits.innerHTML,/English correction/);
+  language.value='roman';
+  run("api=async()=>{throw Error('Preview failed');}");
+  await assert.rejects(run('previewLanguage()'),/Preview failed/);
+  assert.equal(language.value,'en');
+  assert.equal(language.disabled,false);
+  assert.match(edits.innerHTML,/English correction/);
 }
 
 // Independent playback and dialog fakes keep framing tests offline, including planned drafts.

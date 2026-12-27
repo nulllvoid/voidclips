@@ -169,8 +169,8 @@ def _prefer_continuous(primary, alternative):
     return matches>=max(5,.58*len(primary))
 
 
-def transcribe(source,duration,progress,language='auto'):
-    """Build English captions without forcing non-English speech through English ASR."""
+def transcribe(source,duration,progress,language='auto',*,original=None,original_only=False):
+    """Keep the English planning track separate from source-language speech."""
     import numpy as np
     from faster_whisper import WhisperModel
     # Decode using FFmpeg directly so Whisper is independent of its PyAV wrapper version.
@@ -181,15 +181,17 @@ def transcribe(source,duration,progress,language='auto'):
         model=WhisperModel('small',device='cpu',compute_type='int8',local_files_only=True)
         audio=np.fromfile(samples,dtype='float32')
         language = None if language in (None,'auto') else language
-        task = 'transcribe' if language=='en' else 'translate'
+        task = 'transcribe' if language=='en' or original_only else 'translate'
         segments,info=model.transcribe(audio,language=language,task=task,beam_size=2,word_timestamps=True,
                                    condition_on_previous_text=False, vad_filter=True)
         # Speech detection can splice a word from the far side of a visual
         # montage onto the previous line, or omit quiet dialogue altogether.
         english=language=='en' or (not language and getattr(info,'language',None)=='en'
                                    and info.language_probability>.8)
-        check=english and 10<=duration<=300
-        result=_collect(segments,duration,lambda v:progress(v*.62 if check else v))
+        native=(not original_only and original is not None and
+                (language or getattr(info,'language',None))=='hi')
+        check=english and not original_only and 10<=duration<=300
+        result=_collect(segments,duration,lambda v:progress(v*(.62 if check else .5 if native else 1)))
         if check and len(result)<duration*1.65 and any(
                 b['start']-a['end']>2 for a,b in zip(result,result[1:])):
             continuous,_=model.transcribe(audio,language='en',task='transcribe',beam_size=3,
@@ -197,8 +199,12 @@ def transcribe(source,duration,progress,language='auto'):
             other=_collect(continuous,duration,lambda v:progress(.62+v*.38))
             if _prefer_continuous(result,other):
                 result=other
+        if native:
+            segments,_=model.transcribe(audio,language='hi',task='transcribe',beam_size=3,
+                       word_timestamps=True,condition_on_previous_text=False,vad_filter=True)
+            original.extend(_collect(segments,duration,lambda v:progress(.5+v*.5)))
         progress(1.)
-    if len(result)<8:
+    if len(result)<(1 if original_only else 8):
         raise ValueError('Not enough speech was detected. Check the audio and source language.')
     return result
 

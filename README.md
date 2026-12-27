@@ -6,14 +6,26 @@ After [setting up the runtime](#runtime-and-tests), open **Start VOIDCLIPS.cmd**
 
 ## Create a Reel
 
-1. Paste a single HTTPS **YouTube** link for a video you can download and reuse that contains no protected music. If YouTube requires sign-in or the available formats don't work, switch to **Local files** and choose your authorized video. You can attach a separate soundtrack that matches the full video within two seconds. Studio accepts files up to 4 GB each and videos up to two hours. Under **Editing brief**, choose automatic language detection, English, or Hindi/Hinglish translated into English.
+1. Paste a single HTTPS **YouTube** link for a video you can download and reuse that contains no protected music. If YouTube requires sign-in or the available formats don't work, switch to **Local files** and choose your authorized video. You can attach a separate soundtrack that matches the full video within two seconds. Studio accepts files up to 4 GB each and videos up to two hours. Under **Editing brief**, choose the spoken language and caption language independently.
 2. Choose one to five Reels. In **Editing brief**, give a focus such as “What changes in a workout, what did the studies measure, and where does the evidence stop?” Add a source credit if needed.
 3. Click **Generate Reels**. Studio checks the source, proposes distinct stories and produces the requested number of review drafts when enough material is available. A story score describes editorial judgment only.
 4. Open a new draft in **Library**. **Inside this cut** shows the source story, five moments from the encoded Reel and any unresolved checks. Select a frame to seek directly to it. Studio preserves the speakers’ audio and adds no music. Optional edits include source cuts, manual framing, opening titles and closing cards.
-5. Open **Subtitles → Review timed phrases**. Listen to flagged phrases, especially names, numbers, negatives, and language switches. Use **Correct** to replace one phrase or **Timed correction** to fill a gap. Times are in source seconds. Each correction replaces words whose midpoint falls in that interval. The shared transcript stays intact. Avoid overlapping corrections. If a source has repeated subtitles, try **Cover low source subtitles and add English**. Automatic detection can miss faint text or confuse graphics with letters.
+5. Open **Subtitles → Review timed phrases**. Listen to flagged phrases, especially names, numbers, negatives, and language switches. Use **Correct** to replace one phrase or **Timed correction** to fill a gap. Times are in source seconds. Each correction replaces words whose midpoint falls in that interval. The shared transcript stays intact. Avoid overlapping corrections. If a source has repeated subtitles, try **Cover low source subtitles and add selected captions**. Automatic detection can miss faint text or confuse graphics with letters.
 6. **Export only** is always available on reviewed non-practice drafts, even when Instagram is connected. **Approve & publish** separately confirms public delivery to the connected Instagram account. Local export writes `Reel.mp4`, `Cover.jpg` and `Caption.txt` to a versioned folder in `Exports`. New edits need another review. The original approved folder stays on disk for reference.
 
 Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum of 54 seconds of selected footage leaves room for an optional closing card. Rendering uses the saved source transcript and locally checks selected audio for new projects. New imports retain compatible AAC, align delayed audio and use the cached multilingual model. Renders aim for −16 LUFS with peak protection, 48 kHz stereo AAC and a decoded peak check. Very dynamic or quiet clips may remain softer.
+
+## Hindi and English captions
+
+Choose **Hindi or Hinglish** for a mixed conversation, or **Detect automatically** for an unknown source. Studio sends the English planning transcript for story selection. For Hindi speech it also creates a timed original-language transcript locally. This second pass takes extra time. The recording is unchanged.
+
+- **English** uses the English transcript, including translations.
+- **Roman Hinglish** converts recognized Hindi to Latin script and preserves English text. Spellings are approximate.
+- **Hindi (Devanagari) + English** keeps the original words as recognized. English speech stays in English. On Windows, install Nirmala UI or Mangal to display Hindi.
+
+Open **Subtitles** to switch tracks and check timed phrases against the recording. Older projects may need a one-time local transcription. Review names, numbers, negatives and language switches. A timed correction applies to the chosen language on this reel. Switching back restores its corrections. Use **Save changes** or **Render this reel** to render the selected language.
+
+In **Name glossary**, enter one spelling per line, such as `Shivum = Shivam`. Choose **Preview spellings** in the editor to check matches. The glossary applies to whole names before timed corrections. Enter numeric or negative corrections manually after listening. **Remember for new videos** saves a default in this browser. Save an empty glossary to clear the default. The glossary stays local and does not change the shared planning transcript.
 
 ## Automatic editing checks
 

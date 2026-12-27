@@ -9,7 +9,7 @@ import traceback
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from . import instagram, source, delivery, styles, vertical, camera
+from . import instagram, source, delivery, styles, vertical, camera, languages
 from .source import ROOT
 from .build import BUILD, RENDERER
 
@@ -19,6 +19,7 @@ INBOX=DATA/'inbox'
 EXPORTS=ROOT/'Exports'
 LOCK=threading.RLock()
 PREVIEW=threading.BoundedSemaphore(1)
+CAPTION_PREVIEW=threading.BoundedSemaphore(1)
 tasks=concurrent.futures.ThreadPoolExecutor(max_workers=1,thread_name_prefix='studio')
 posts=concurrent.futures.ThreadPoolExecutor(max_workers=1,thread_name_prefix='publish')
 active={}
@@ -128,6 +129,7 @@ def create(data):
     if not 1<=count<=5:raise ValueError('Choose one to five reels.')
     pid=uid()
     meta=dict(id=pid,time=time.time(),kind=kind,language=language,style_request=styles.request(data),workflow_version=1,
+              **languages.options(data),
               title=str(data.get('title') or 'New video')[:120],
               focus=str(data.get('focus',''))[:350],count=count,state='working',reels=[],error='',
               credit=str(data.get('credit',''))[:70],url='',duration=0)
@@ -236,8 +238,11 @@ def process(pid,report):
     if action_mode and not transcript.exists():write(transcript,[])
     if not transcript.exists():
         report('Transcribing on this PC',.15)
+        original=[]
         words=source.transcribe(media,p['duration'],lambda x:report('Transcribing on this PC',.15+.25*x),
-                                language=p.get('language','auto'))
+                                language=p.get('language','auto'),original=original)
+        if original:
+            write(folder/'original.json',original)
         from .subtitles import normalize
         words=normalize(words,p['title'])
         write(transcript,words)
@@ -276,7 +281,7 @@ def process(pid,report):
         for i,plan in enumerate(plans):
             summary=plan.pop('source_story','')
             if summary:p.setdefault('source_story',summary)
-            plan.update(credit=p['credit'],framing='auto',accent=COLORS[i])
+            plan.update(credit=p['credit'],framing='auto',accent=COLORS[i],**languages.options(p))
             # One interview may contain both a joke and a practical explanation.
             # Don't label every excerpt using the dominant topic of the full show.
             selection=styles.resolve(p,words,cuts=plan['segments'],entries=examples)
@@ -335,9 +340,64 @@ def _prepare_speech(p,r,words,progress):
         r['plan']['segments']=new
         metadata['adjustments']=sum(c!=d for c,d in zip(old,new))
         metadata['warnings'].extend(warnings)
-    write(track,aligned)
-    r['track']='/media/'+p['id']+'/'+track.name
-    return aligned,metadata
+    return _display_track(p,r,aligned),metadata
+
+
+def _display_words(p,english,plan):
+    if p.get('action_mode'):return english
+    folder=JOBS/p['id']
+    path=folder/'original.json'
+    if plan.get('caption_language','en')=='en' or p.get('language')=='en':
+        track=languages.check_translation(english,read(path)) if path.exists() else english
+    else:
+        # Older projects only have words.json. Backfill once, never overwrite it.
+        if not path.exists():
+            decoded=source.transcribe(folder/'source.mp4',p['duration'],lambda _:None,
+                                      language=p.get('language','auto'),original_only=True)
+            write(path,decoded)
+        track=read(path)
+    return languages.display(track,plan)
+
+
+def _display_track(p,r,english):
+    folder=JOBS/p['id']
+    stem=r['id']+'-'+str(r['rev'])
+    displayed=_display_words(p,english,r['plan'])
+    if displayed is not english:write(folder/(stem+'.english.json'),english)
+    write(folder/(stem+'.words.json'),displayed)
+    r['track']='/media/'+p['id']+'/'+stem+'.words.json'
+    return displayed
+
+
+def preview_captions(data):
+    """Read a draft's selected track before committing a language or name change."""
+    settings=languages.options(data)
+    pid,rid=key(data['id']),key(data['rid'])
+    def check():
+        p=load(pid)
+        r=reel(p,rid)
+        if not r or type(data['rev']) is not int or data['rev']!=r['rev']:
+            raise ValueError('This draft changed. Refresh before continuing.')
+        if pid in active or has_busy(p) or r['state'] not in ('planned','review','failed'):
+            raise ValueError('Wait for the current edit before changing caption language.')
+        return p,r
+    with LOCK:p,r=check()
+    if not CAPTION_PREVIEW.acquire(blocking=False):
+        raise ValueError('A language track is being prepared. Try again shortly.')
+    try:
+        folder=JOBS/pid
+        name=Path(r.get('track') or '').name
+        if re.fullmatch(rid+r'-\d+\.words\.json',name):
+            raw=folder/name.replace('.words.json','.english.json')
+            english=read(raw if raw.exists() else folder/name)
+        else:
+            from .subtitles import normalize
+            english=normalize(read(folder/'words.json'),p.get('title',''))
+        displayed=_display_words(p,english,settings)
+        with LOCK:check()
+        return dict(words=displayed)
+    finally:
+        CAPTION_PREVIEW.release()
 
 
 @lru_cache(maxsize=12)
@@ -443,7 +503,7 @@ def encode(p,r,words,progress):
                 s.get('split_reason')=='uncertain' for s in decisions['schedule']):
             metadata['warnings'].append('Possible split screen kept wide. Check the shot preview under Cuts.')
     else:
-        words=normalize(words,p.get('title',''))
+        words=_display_track(p,r,normalize(words,p.get('title','')))
         # Older projects lack the automatic editing pass. Keep their existing
         # dialogue and title treatment while honoring newly previewed crops.
         from . import finishing
@@ -537,6 +597,8 @@ def redo(pid,report,rid):
 def clean_plan(data,p):
     from .subtitles import intervals
     plan=camera.options(data)
+    if 'caption_language' in data or 'glossary' in data:
+        plan.update(languages.options(data))
     if 'layout' in data:
         if data['layout'] not in styles.OPTIONS['layout']:raise ValueError('Choose a supported layout.')
         plan['layout']=data['layout']
@@ -548,6 +610,12 @@ def clean_plan(data,p):
         plan['caption_positions']=positions(data['caption_positions'],p['duration'])
     if 'subtitle_edits' in data:
         plan['subtitle_edits']=intervals(data['subtitle_edits'],p['duration'],with_text=True)
+    if 'subtitle_versions' in data:
+        versions=data['subtitle_versions']
+        if not isinstance(versions,dict) or any(k not in languages.LANGUAGES or
+                k==plan.get('caption_language','en') for k in versions):
+            raise ValueError('Choose valid alternate caption languages.')
+        plan['subtitle_versions']={k:intervals(v,p['duration'],with_text=True) for k,v in versions.items()}
     if 'embedded_ranges' in data:
         spans=data['embedded_ranges']
         plan['embedded_ranges']=None if spans is None else intervals(spans,p['duration'])
@@ -710,6 +778,20 @@ def require_target(d,r):
     return url
 
 
+def _edit_data(d,p,r):
+    plan=clean_plan(d['plan'],p)
+    previous={'caption_positions':[],'follow_speaker':False,'smart_zoom':False,
+              'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,
+              'caption_language':'en','glossary':'',**r['plan']}
+    if plan.get('caption_language',previous['caption_language'])!=previous['caption_language']:
+        saved=dict(previous.get('subtitle_versions',{}))
+        saved[previous['caption_language']]=previous['subtitle_edits']
+        plan.setdefault('subtitle_edits',saved.pop(plan['caption_language'],[]))
+        plan.setdefault('subtitle_versions',saved)
+        r['plan'].pop('subtitle_words',None)
+    return plan,previous
+
+
 def action(d):
     pid=key(d.get('id'))
     with LOCK:
@@ -742,15 +824,27 @@ def action(d):
         elif op=='restore' and state=='skipped' and r.get('workflow',{}).get('skipped_from') in ('planned','review'):
             r.update(state=r['workflow'].pop('skipped_from'),rev=r['rev']+1)
         elif op=='save_story' and state=='planned' and p.get('preview_first'):
-            plan=clean_plan(d['plan'],p)
+            plan,previous=_edit_data(d,p,r)
             r['story']=_check_story(p,r,plan)
             r['plan'].update(plan)
             r['rev']+=1
+            if any(plan.get(k,previous[k])!=previous[k] for k in ('caption_language','glossary')):
+                # The preview handles the expensive optional speech pass outside LOCK.
+                folder=JOBS/pid
+                name=Path(r.get('track','')).name
+                if not re.fullmatch(r['id']+r'-\d+\.words\.json',name):
+                    raise ValueError('Reopen the draft to refresh its timed track.')
+                if (r['plan'].get('caption_language')!='en' and p.get('language')!='en'
+                        and not (folder/'original.json').exists()):
+                    raise ValueError('Preview the selected caption language first.')
+                original=folder/name.replace('.words.json','.english.json')
+                displayed=_display_track(p,r,read(original if original.exists() else folder/name))
+                from . import editor
+                r['story']=editor.story_preview(displayed,plan['segments'])
         elif op=='edit' and state in ('planned','review','failed','approved'):
-            plan=clean_plan(d['plan'],p)
+            plan,previous=_edit_data(d,p,r)
             if p.get('preview_first') and r['plan']['segments']!=plan['segments']:
                 _check_story(p,r,plan)
-            previous={'caption_positions':[],'follow_speaker':False,'smart_zoom':False,'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,**r['plan']}
             rerender=state in ('failed','planned') or d.get('rerender') is True or any(
                 previous.get(k)!=v for k,v in plan.items() if k not in ['caption','title'])
             r['plan'].update(plan)
