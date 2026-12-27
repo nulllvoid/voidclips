@@ -18,6 +18,7 @@ PORT=8731
 
 
 def asset(path):
+    if path in ('/shortlist.js','/shortlist.css'):return STATIC/path[1:]
     if path=='/':return STATIC/'index.html'
     if path in ('/app.js','/framing.js','/styles.js','/results.js','/style.css'):return STATIC/path[1:]
     if path=='/instagram.txt':return ROOT/'docs'/'Instagram.md'

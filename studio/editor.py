@@ -136,6 +136,91 @@ def _duration(parts):
     return sum(s["end"]-s["start"] for s in parts)
 
 
+def _story_ranges(cuts):
+    """Crop changes split video tiles but do not split a spoken thought."""
+    ranges = []
+    for c in cuts:
+        if ranges and abs(c["start"]-ranges[-1]["end"]) < 1e-6:
+            ranges[-1]["end"] = c["end"]
+        else:
+            ranges.append(dict(start=c["start"], end=c["end"]))
+    return ranges
+
+
+def story_preview(words, cuts):
+    """Short quotations in edit order, with neighboring dialogue in source order."""
+    ranges = _story_ranges(cuts)
+    timed = [((w["start"]+w["end"])/2, w) for w in words if w["text"].strip()]
+    def excerpt(rows, tail=False):
+        if not rows:
+            return None
+        part = rows[-16:] if tail else rows[:16]
+        # Keep each quote to a sentence when punctuation is available.
+        terms = [i+1 for i,w in enumerate(part) if re.search(r"[.!?]\s*$", w["text"])]
+        if tail:
+            part = part[max((i for i in terms if i<len(part)), default=0):]
+        elif terms:
+            part = part[:terms[0]]
+        text = _detokenize(w["text"].strip() for w in part)
+        if len(rows) > len(part) and len(part)==16:
+            text = ("... "+text) if tail else (text+" ...")
+        return dict(start=part[0]["start"], end=part[-1]["end"], text=text)
+
+    opening, closing = ranges[0], ranges[-1]
+    return dict(seconds=round(_duration(cuts), 3),
+                before=excerpt([w for t,w in timed if t < opening["start"]], True),
+                opening=excerpt([w for t,w in timed if opening["start"] <= t < opening["end"]]),
+                payoff=excerpt([w for t,w in timed if closing["start"] <= t < closing["end"]], True),
+                after=excerpt([w for t,w in timed if t >= closing["end"]]))
+
+
+def check_story_edit(words, cuts, previous, reserved, *, chronological=False, action_mode=False):
+    """Protect edited speech without treating contiguous camera trims as new lines."""
+    ranges = _story_ranges(cuts)
+    if ranges == _story_ranges(previous):
+        return
+    lines = _lines(words)
+    selected = set()
+    for i, cut in enumerate(ranges):
+        a, b = cut["start"], cut["end"]
+        if any(a < other["end"] and other["start"] < b for other in [*reserved, *ranges[:i]]):
+            raise ValueError("This selection overlaps another cut or draft. Choose a separate source range.")
+        if chronological and i and a < ranges[i-1]["end"]:
+            raise ValueError("Keep the setup and reaction in source order.")
+        if action_mode:
+            continue
+        if any(w["start"]+.045 < edge < w["end"]-.045 for w in words for edge in (a,b)):
+            raise ValueError("A cut would split a spoken word. Choose a word boundary.")
+        inside = [w for w in words if a <= (w["start"]+w["end"])/2 < b]
+        if not inside:
+            raise ValueError("Keep spoken words in each story selection.")
+        ids = [j for j,line in enumerate(lines) if line.start < b and a < line.end
+               and any(line.start <= (w["start"]+w["end"])/2 < line.end for w in inside)]
+        if not ids or any(lines[j].excluded for j in ids):
+            raise ValueError("Choose eligible dialogue outside ads and calls to action.")
+        first, last = ids[0], ids[-1]
+        if _continuation(lines, first) or (last+1 < len(lines) and
+                (_continuation(lines, last+1) or _CHALLENGE.search(lines[last+1].text))):
+            raise ValueError("Keep the full thought and its correction in the same cut.")
+        # Trimming a lead-in is fine, but dropping a negative or the second
+        # half of a qualification can turn a claim into its opposite.
+        for j in {first, last}:
+            missing = [w["text"] for w in words if lines[j].start <= (w["start"]+w["end"])/2 < lines[j].end
+                       and not a <= (w["start"]+w["end"])/2 < b]
+            if missing and (_CHALLENGE.search(lines[j].text) or
+                            re.search(r"\b(?:no|not|never|unless|except|but|however|without)\b|n['’]t\b",
+                                      " ".join(missing), re.I)):
+                raise ValueError("Keep the complete qualification or correction.")
+        if selected.intersection(ids):
+            raise ValueError("Keep each spoken thought together.")
+        selected.update(ids)
+        if i == len(ranges)-1:
+            ending = inside[-1]["text"].strip()
+            if (_TRAIL.search(ending) or
+                    (re.search(r"[.!?][\"'”’)]*$",lines[last].text) and
+                     any(b <= (w["start"]+w["end"])/2 < lines[last].end for w in words))):
+                raise ValueError("Choose a complete ending after the question or unfinished phrase.")
+
 
 def _registered_codex():
     """Get the signed-in user's current Store app even when WindowsApps denies listing."""

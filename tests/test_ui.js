@@ -35,6 +35,7 @@ const ctx=vm.createContext({
 const code=readFileSync('studio/static/app.js','utf8').replace('refresh(true);health();','');
 vm.runInContext(readFileSync('studio/static/styles.js','utf8'),ctx);
 vm.runInContext(readFileSync('studio/static/results.js','utf8'),ctx);
+vm.runInContext(readFileSync('studio/static/shortlist.js','utf8'),ctx);
 vm.runInContext(code,ctx);
 const run=s=>vm.runInContext(s,ctx);
 const field=(id,value='')=>nodes['#'+id]=record({id,value});
@@ -447,11 +448,65 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
     op:'save',id:'m',age_hours:24,topic:'relatable',layout:'reaction',views:0,retention:null,shares:0,saves:null
   }});
   await editorChecks();
+  await shortlistChecks();
   await creatorChecks();
   await recoveryChecks();
   await framingChecks();
   console.log('Offline Studio UI checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+async function shortlistChecks(){
+  const plain=value=>JSON.parse(JSON.stringify(value));
+  const {storySlice,storyCard,storyControls,workflowRows,workflowTotals,workflowCSV,storyAction}=run(
+    '({storySlice,storyCard,storyControls,workflowRows,workflowTotals,workflowCSV,storyAction})');
+  const cut={start:2,end:12,framing:'stack',split_fraction:.42},range={start:3,end:8};
+  for(const [op,result] of [
+    ['start',[{...cut,start:3}]],['end',[{...cut,end:8}]],['keep',[{...cut,...range}]],
+    ['remove',[{...cut,end:3},{...cut,start:8}]]
+  ])assert.deepEqual(plain(storySlice([cut],0,range,op,30)),result);
+  assert.deepEqual(plain(storySlice([cut],0,{start:2.1,end:5},'remove',30)),[{...cut,start:5}]);
+  assert.equal(cut.start,2);
+  assert.throws(()=>storySlice([cut],0,{start:13,end:16},'start',30),/0.2/);
+  assert.throws(()=>storySlice([cut,{start:13,end:16}],0,{start:6,end:14},'end',30),/overlap/);
+  assert.throws(()=>storySlice([cut],0,{start:3,end:59},'end',90),/54/);
+  const piece={text:'<untrusted>',start:3,end:8};
+  const r={id:'aaa',state:'planned',rev:2,plan:{title:'<title>',hook:'<hook>',segments:[cut]},
+    story:{opening:piece,payoff:piece,before:piece,after:piece,seconds:10},
+    workflow:{renders:0,rejections:1,rejection_reason:'opening'}};
+  const p={id:'bbb',workflow_version:1,preview_first:true,time:100,reels:[r,
+    {id:'ccc',state:'review',workflow:{renders:3,rejections:0,first_approved:130}}]};
+  const html=storyCard(p,r,0);
+  assert.match(html,/storyListen\/aaa\/2\/opening/);
+  assert.match(html,/storyListen\/aaa\/2\/payoff/);
+  assert.match(html,/Surrounding dialogue/);
+  assert.match(html,/storyPlay\/aaa\/2\/0/);
+  assert.match(html,/&lt;untrusted&gt;/);
+  assert.doesNotMatch(html,/<untrusted>|<title>|<hook>|approve|publish|NaN|undefined/);
+  assert.match(storyControls(p,r),/Trim by words/);
+  assert.doesNotMatch(storyControls({...p,action_mode:true},r),/Trim by words/);
+  const rows=workflowRows([p,{...p,kind:'practice'},{...p,workflow_version:undefined}]);
+  assert.equal(rows.length,2);
+  assert.deepEqual(plain(workflowTotals(rows)),{drafts:2,approved:1,renders:3,skips:1,ratio:3,minutes:.5});
+  assert.equal(workflowTotals([rows[0]]).ratio,null);
+  assert.match(workflowCSV(rows),/bbb,aaa,Shortlist,0,1,opening,0,0,\r\n/);
+  assert.doesNotMatch(workflowCSV(rows),/title|hook|untrusted/);
+  const requests=[];
+  const before=run('storyRequest');
+  ctx.enqueueStory=async d=>requests.push(d);
+  run('storyRequest=enqueueStory');
+  groups['[data-pick]:checked']=[record({dataset:{pick:'aaa',rev:'2'}})];
+  try{
+    await storyAction('storyRender','bbb');
+    assert.deepEqual(plain(requests),[{op:'render_selected',id:'bbb',selected:[{rid:'aaa',rev:2}]}]);
+    groups['[data-pick]:checked']=[];
+    await assert.rejects(storyAction('storyRender','bbb'),/Select at least/);
+    assert.equal(requests.length,1);
+  }finally{
+    ctx.enqueueStory=before;
+    run('storyRequest=enqueueStory');
+    delete groups['[data-pick]:checked'];
+  }
+}
 
 // Independent playback and dialog fakes keep framing tests offline, including planned drafts.
 async function framingChecks(){

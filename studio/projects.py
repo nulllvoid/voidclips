@@ -127,7 +127,7 @@ def create(data):
     if language not in ('auto','hi','en'):raise ValueError('Choose a supported speech language.')
     if not 1<=count<=5:raise ValueError('Choose one to five reels.')
     pid=uid()
-    meta=dict(id=pid,time=time.time(),kind=kind,language=language,style_request=styles.request(data),
+    meta=dict(id=pid,time=time.time(),kind=kind,language=language,style_request=styles.request(data),workflow_version=1,
               title=str(data.get('title') or 'New video')[:120],
               focus=str(data.get('focus',''))[:350],count=count,state='working',reels=[],error='',
               credit=str(data.get('credit',''))[:70],url='',duration=0)
@@ -285,7 +285,8 @@ def process(pid,report):
             plan.update(camera.options(p))
             if p['credit']:plan['caption']+='\n\nSource • '+p['credit']
             if p['url']:plan['caption']+='\n'+p['url']
-            p['reels'].append(dict(id=uid(),state='rendering',plan=plan,rev=1,auto_edit=True))
+            p['reels'].append(dict(id=uid(),state='rendering',plan=plan,rev=1,auto_edit=True,
+                                   workflow=dict(renders=0,rejections=0)))
         save(p)
     for i,r in enumerate(p['reels']):
         if r['state'] not in ('rendering','failed'):continue
@@ -299,7 +300,8 @@ def process(pid,report):
             if p.get('preview_first'):
                 # Finish speech boundaries before showing a plan. Rendering a
                 # reviewed plan must never move its user-inspected cut points.
-                _prepare_speech(p,r,words,lambda v:step(.23*v))
+                aligned,_=_prepare_speech(p,r,words,lambda v:step(.23*v))
+                r['story']=editor.story_preview(aligned,r['plan']['segments'])
                 r['state']='planned'
             else:
                 encode(p,r,words,step)
@@ -473,6 +475,57 @@ def encode(p,r,words,progress):
                               hook=plan.get('hook') or plan.get('title',''),
                               framing=result.get('layouts',[]) if isinstance(result,dict) else [],
                               language=plan.get('caption_language','en')))
+    stats=r.setdefault('workflow',{})
+    stats['renders']=stats.get('renders',0)+1
+    r.pop('story',None)
+
+
+def render_selected(pid,report):
+    """One worker for exactly the marked stories. A failed sibling is never retried here."""
+    p=load(pid)
+    pending=[r for r in p['reels'] if r['state']=='rendering']
+    words=[] if p.get('action_mode') else read(JOBS/pid/'words.json')
+    for i,r in enumerate(pending):
+        def step(v):
+            report(f'Rendering selection {i+1} of {len(pending)}',(i+v)/len(pending))
+        try:
+            encode(p,r,words,step)
+        except Exception as exc:
+            traceback.print_exc()
+            r.update(state='failed',error=str(exc)[:400] or 'Render failed.')
+        save(p)
+
+
+def _queue_selection(p,selected):
+    if not p.get('preview_first') or p['state']!='ready' or not isinstance(selected,list) or not 1<=len(selected)<=5:
+        raise ValueError('Choose one to five planned stories from a ready project.')
+    for item in selected:
+        r=reel(p,item['rid'])
+        if (not r or r['state']!='planned' or type(item['rev']) is not int or r['rev']!=item['rev']):
+            raise ValueError('Selection changed or repeated. Review the shortlist again.')
+        # Move past the initial alignment pass. Never adjust reviewed boundaries.
+        r.update(rev=r['rev']+1,state='rendering',error='')
+    save(p)
+    try:
+        enqueue(p['id'],render_selected)
+    except Exception:
+        for item in selected:
+            reel(p,item['rid']).update(rev=item['rev'],state='planned')
+        save(p)
+        raise ValueError('Could not start the render. Your shortlist is unchanged.')
+
+
+def _check_story(p,r,plan):
+    from . import editor
+    folder=JOBS/p['id']
+    track=r.get('track','').rsplit('/',1)[-1]
+    if not re.fullmatch(r['id']+r'-\d+\.words\.json',track):
+        track='words.json'
+    words=[] if p.get('action_mode') else read(folder/track)
+    reserved=[s for item in p['reels'] if item!=r for s in item['plan']['segments']]
+    editor.check_story_edit(words,plan['segments'],r['plan']['segments'],reserved,
+                            chronological=r['plan'].get('style_kind')=='meme',action_mode=p.get('action_mode'))
+    return editor.story_preview(words,plan['segments'])
 
 
 def redo(pid,report,rid):
@@ -663,6 +716,8 @@ def action(d):
         p=load(pid)
         if pid in active or has_busy(p):raise ValueError('Wait for the current job to finish.')
         op=d.get('op')
+        if op=='render_selected':
+            return _queue_selection(p,d.get('selected'))
         if op=='resume' and p['state']=='error':
             if not p['reels'] and 'style_reference' in d:
                 previous=p.get('style_request',{})
@@ -677,10 +732,25 @@ def action(d):
         if not r or type(d.get('rev')) is not int or d['rev']!=r['rev']:
             raise ValueError('This draft changed. Refresh before continuing.')
         state=r['state']
-        if op=='edit' and state in ('planned','review','failed','approved'):
+        if op=='skip' and state in ('planned','review'):
+            reason=d.get('reason')
+            if reason not in ('opening','payoff','context','framing','captions','other'):
+                raise ValueError('Choose a reason to skip this story.')
+            stats=r.setdefault('workflow',{})
+            stats.update(skipped_from=state,rejection_reason=reason,rejections=stats.get('rejections',0)+1)
+            r.update(state='skipped',rev=r['rev']+1)
+        elif op=='restore' and state=='skipped' and r.get('workflow',{}).get('skipped_from') in ('planned','review'):
+            r.update(state=r['workflow'].pop('skipped_from'),rev=r['rev']+1)
+        elif op=='save_story' and state=='planned' and p.get('preview_first'):
             plan=clean_plan(d['plan'],p)
-            previous={'caption_positions':[],'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,
-                      'follow_speaker':False,'smart_zoom':False,**r['plan']}
+            r['story']=_check_story(p,r,plan)
+            r['plan'].update(plan)
+            r['rev']+=1
+        elif op=='edit' and state in ('planned','review','failed','approved'):
+            plan=clean_plan(d['plan'],p)
+            if p.get('preview_first') and r['plan']['segments']!=plan['segments']:
+                _check_story(p,r,plan)
+            previous={'caption_positions':[],'follow_speaker':False,'smart_zoom':False,'opening':'classic','layout':'standard','subtitle_edits':[],'cover_subtitles':False,**r['plan']}
             rerender=state in ('failed','planned') or d.get('rerender') is True or any(
                 previous.get(k)!=v for k,v in plan.items() if k not in ['caption','title'])
             r['plan'].update(plan)
@@ -701,6 +771,7 @@ def action(d):
                 url=require_target(d,r)
             delivery.ensure_unique(p,r)
             delivery.export(p,r)
+            r.setdefault('workflow',{}).setdefault('first_approved',r['approved'])
             if publish_now:
                 queue_publication(p,r,url)
                 return

@@ -137,7 +137,7 @@ function studio(){
       <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="actionMode">Action highlights · Find movement, scene changes or sound peaks locally. Skip speech recognition and automatic subtitles.</label>
       <label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label>
       <label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label>
-      <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="previewFirst">Review shots before rendering. Choose which reels to render in Library.</label>
+      <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="previewFirst">Shortlist stories first. Listen, trim and preview shots in Library before rendering the reels you choose.</label>
       <label class="tick" id="frameChoice"><input type="checkbox" id="shareFrames">Share up to 24 sample frames with ChatGPT to guide visual selection.</label>
     </div>
     <div id="appearance" hidden>${styleControls()}${cameraControls({})}</div>
@@ -192,7 +192,7 @@ function choose(kind){
 }
 const shelf={query:'',state:'all',order:'recent',layout:'grid'};
 const filters={all:'All statuses',planned:'Ready to frame',review:'For review',approved:'Approved',published:'Published',
-  busy:'In progress',attention:'Needs attention',practice:'Practice'};
+  busy:'In progress',attention:'Needs attention',practice:'Practice',skipped:'Skipped'};
 function reelStatus(r,p){
   if(r.state==='review'&&p?.kind==='practice')return 'practice';
   if(['rendering','posting','queued'].includes(r.state))return 'busy';
@@ -233,7 +233,7 @@ function library(view){
       <h1>${view==='library'?'Reel library':label(view)} <span id="total"></span></h1>
       <div class="tools">${view==='published'?go('results',icon('results')+'24h results','btn light'):''}
       ${go('studio',icon('plus')+'New Reels','btn primary')}</div></div>
-    ${view==='library'?'<div id="jobs" aria-live="polite"></div>':''}
+    ${view==='library'?'<div id="jobs" aria-live="polite"></div><div id="storyTools"></div>':''}
     <div class="toolbar">
       <label class="search">${icon('search',18)}<input type="search" id="reelSearch" placeholder="Search reels or sources" aria-label="Search reels or sources" value="${esc(shelf.query)}"></label>
       ${view==='library'?`<select id="reelFilter" aria-label="Filter by status">${options(filters,shelf.state)}</select>`:''}
@@ -261,6 +261,7 @@ function list(){
     if(jobs.dataset.prev!==content){jobs.innerHTML=content;jobs.dataset.prev=content;}
   }
   const rows=visibleReels(all(),view,shelf);
+  if(view==='library'&&$('#storyTools'))storyLibrary(rows);
   const count=$('#total');
   if(count)count.textContent=rows.length;
   const layout=view==='studio'?'grid':shelf.layout;
@@ -517,6 +518,7 @@ function editor(p,r){
   const attr=k=>`name="${k}" value="${esc(f[k])}"`;
   return `<form id="edit" class="stack">
     ${editBar(p,r)}
+    ${storyControls(p,r)}
     <div class="editPane stack" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview">
     ${r.state==='planned'?`<section class="panel stack"><h3>Check your framing</h3>
       <p>Play the source and adjust individual shots before creating the MP4. Only this reel will render.</p>
@@ -592,6 +594,7 @@ function review(id){
   const {r,p}=current;
   phrasePositions=[...(r.plan?.caption_positions||[])];
   const waiting=p.activity||['rendering','queued','posting'].includes(r.state);
+  if(!waiting&&r.state==='skipped')return skippedStory(p,r);
   const editing=['planned','failed','review'].includes(r.state);
   const title=waiting?(['posting','queued'].includes(r.state)?'Publishing Reel':'Preparing Reel'):r.plan?.title||'Untitled Reel';
   const feedback=!waiting&&r.video&&['review','approved','published'].includes(r.state);
@@ -642,21 +645,23 @@ function markDirty(){
   for(const op of ['approve','export']){
     const b=$('[data-do='+op+']');if(b)b.disabled=true;
   }
+  const skip=$('[data-do^="storySkip/"]');if(skip)skip.disabled=true;
   if($('#rerender'))$('#rerender').disabled=true;
 }
 function draw(){
   dirty=false;current=null;
   if(modal.open)modal.close();
   const [view,id]=page();
-  const section=view==='reel'?'library':view;
+  const section=['reel','shortlist'].includes(view)?'library':view;
   const names={studio:'Studio',library:'Library',styles:'Styles',approved:'Approved',published:'Published',results:'24h results'};
-  document.title=`${view==='reel'?'Review reel':view==='setup'?'Connections':names[view]||'Studio'} · VOIDCLIPS`;
+  document.title=`${view==='reel'?'Review reel':view==='shortlist'?'Story shortlist':view==='setup'?'Connections':names[view]||'Studio'} · VOIDCLIPS`;
   $('#sections').innerHTML=Object.entries(names).map(([k,v])=>
     `<button type="button" data-go="${k}" ${section===k?'aria-current="page"':''}>${icon(k,17)}${v}</button>`).join('');
   const active=$('#sections [aria-current]');
   if(active&&$('#sections').scrollWidth>$('#sections').clientWidth)
     $('#sections').scrollLeft=active.offsetLeft-10;
   if(view==='studio')studio();
+  else if(view==='shortlist')showShortlist(id);
   else if(view==='reel')review(id);
   else if(view==='styles')styleLibrary();
   else if(view==='results')showResults().catch(error);
@@ -683,7 +688,8 @@ async function refresh(full=false){
     else if(found?.p?.activity&&!changed){
       const progress=$('.reviewBody .job');
       if(progress)progress.outerHTML=job(found.p);
-    }else list();
+    }else if(page()[0]==='shortlist'&&!modal.open&&!locked)showShortlist(page()[1]);
+    else list();
     const busy=data.projects.some(p=>p.activity||p.state==='working'||p.reels.some(r=>['queued','posting','rendering'].includes(r.state)));
     poll=setTimeout(()=>refresh(),busy?1900:15000);
   }catch(e){
@@ -748,7 +754,7 @@ async function create(form){
       choose(sourceKind);chooseStyle();
     }
     await refresh();
-    notify(fields.preview_first?'Project added. Choose Ready to frame in Library when planning finishes.':'Project added to the queue');
+    notify(fields.preview_first?'Project added. Open the shortlist in Library after planning.':'Project added to the queue');
   }finally{
     form.inert=false;form.removeAttribute('aria-busy');
     b.disabled=false;b.innerHTML=old;
@@ -767,6 +773,7 @@ function confirmDialog(held,localOnly=false){
 }
 async function act(action,button){
   const [op,j]=action.split('/'),i=Number(j);
+  if(op.startsWith('story'))return storyAction(op,j,button);
   if(['youtube','local','practice'].includes(op)){
     if(sourceKind!==op)choose(op);
     return;
@@ -963,7 +970,15 @@ document.addEventListener('submit',async e=>{
         body.embedded_ranges=({auto:null,source:[{start:0,end:current.p.duration}],generated:[],cover:[],custom:current.r.plan.embedded_ranges})[body.subtitleMode];
         delete body.subtitleMode;
         body.accent=body.accent.toUpperCase();body.segments=segments();
-        await update('edit',{plan:body,rerender:e.submitter?.id==='rerender'});notify('Changes saved');break;
+        if(e.submitter?.id==='saveStory'){
+          const project=current.p.id;
+          await update('save_story',{plan:body});
+          if(current?.p.id===project)location.hash='shortlist/'+project;
+          notify('Draft saved without rendering.');
+        }else{
+          await update('edit',{plan:body,rerender:e.submitter?.id==='rerender'});notify('Changes saved');
+        }
+        break;
       case 'approve':
       case 'publish': {
         const live=form.dataset.live==='true', target=form.dataset.target||'';

@@ -33,6 +33,9 @@ class StudioWorkflow(unittest.TestCase):
         p=db.load(pid)
         r=p['reels'][0]
         self.assertEqual(r['state'],'planned',r.get('error'))
+        self.assertEqual(r['workflow']['renders'],0)
+        self.assertEqual(r['story']['opening']['text'],'What casts a shadow?')
+        self.assertEqual(r['story']['payoff']['text'],'An object blocks the light.')
         self.assertNotIn('video',r)
         self.assertTrue((db.JOBS/pid/(r['id']+'-1.words.json')).exists())
         key=dict(id=pid,rid=r['id'],rev=1)
@@ -47,6 +50,7 @@ class StudioWorkflow(unittest.TestCase):
         db.redo(pid,lambda *_:None,r['id'])
         rendered=db.load(pid)['reels'][0]
         self.assertEqual(rendered['state'],'review')
+        self.assertEqual(rendered['workflow']['renders'],1)
         self.assertEqual(rendered['rev'],2)
         self.assertEqual(rendered['checks']['framing_version'],2)
         self.assertEqual(rendered['plan']['segments'],r['plan']['segments'])
@@ -91,6 +95,7 @@ class StudioWorkflow(unittest.TestCase):
         self.assertIn('An object blocks the light.',request.call_args.args[0])
         r=p['reels'][0]
         self.assertEqual(r['state'],'review',r.get('error'))
+        self.assertEqual(r['workflow']['renders'],1)
         self.assertIn('Test Channel',r['plan']['caption'])
         self.assertIn('https://www.youtube.com/watch?v=abcdefghijk',r['plan']['caption'])
         self.assertEqual(list(db.EXPORTS.iterdir()),[])
