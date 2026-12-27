@@ -114,6 +114,16 @@ main{padding:clamp(26px,3vw,46px) 0 86px}
 [data-theme=light] .hero canvas{filter:brightness(.67) saturate(1.3)}
 .hero h1{font-size:clamp(33px,3.55vw,50px);line-height:1.11;font-weight:670;letter-spacing:-.048em}
 .hero h1 em{color:var(--accent);font-style:normal}
+.hero h1 .badge{vertical-align:middle;letter-spacing:0;background:var(--soft);color:var(--accent)}
+.clipControls{display:grid;grid-template-columns:minmax(200px,1fr) repeat(2,minmax(94px,.4fr)) minmax(220px,1.6fr);gap:16px;align-items:end;margin-top:18px;padding-top:16px;border-top:1px solid var(--edge)}
+.clipControls :is(select,input[type=number]){padding:9px 11px;min-height:42px}
+.clipControls>label,.clipPlanner p{font-size:13px;color:var(--muted)}
+.clipControls :is(select,input){color:var(--ink)}
+.clipPlanner{align-self:center;display:grid;gap:4px;padding-left:12px}
+.clipPlanner .tick,.clipLabel{font-weight:600}
+.clipPlanner:has(:disabled) .tick{display:none}
+.clipPlanner:has(:disabled)::before{content:'Local selection';font-size:14px;font-weight:600}
+.clipLabel{color:var(--accent)}
 .switch{margin:27px 0 15px;display:flex;gap:5px;flex-wrap:wrap}
 .switch button,.tuning button{font-size:14px;border-radius:10px;min-height:39px;padding:9px 15px;color:var(--muted);font-weight:550}
 .switch button:hover,.tuning button:hover,.tuning button[aria-expanded=true]{color:var(--ink);background:var(--hover)}
@@ -304,22 +314,26 @@ dialog pre{max-height:26dvh;overflow:auto;font:14px/1.5 var(--text);background:v
   .format{display:none}
 }
 /* Adapt the workspace without hiding editing or delivery controls. */
-@media(max-width:1270px){
-  :root{--gutter:3.5vw}
+@media(max-width:1390px){
   nav button{padding-inline:10px}
   .nav{gap:14px}
   #health{font-size:12px;padding-right:7px}
+}
+@media(max-width:1270px){
+  :root{--gutter:3.5vw}
+  nav button svg{display:none}
   .editActions .btn{padding-inline:11px}
 }
 @media(max-width:1160px){
-  nav button svg{display:none}
   .editSections button{font-size:13px;padding:9px 6px}
   .stylePicker{grid-template-columns:1fr 1fr}
 }
-@media(max-width:1020px){
+@media(max-width:1080px){
   .nav{flex-wrap:wrap;padding-top:16px;gap:12px}
   nav{order:3;position:relative;width:100%;overflow-x:auto;scrollbar-width:thin;padding:6px 3px 12px;justify-content:space-between}
   nav button svg{display:block}
+}
+@media(max-width:1020px){
   .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
   .recentHead+#tiles .grid{display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding:5px 4px 14px;margin:-5px -4px 0}
   .recentHead+#tiles .tile{flex:0 0 23%;scroll-snap-align:start}
@@ -335,6 +349,8 @@ dialog pre{max-height:26dvh;overflow:auto;font:14px/1.5 var(--text);background:v
 }
 @media(max-width:820px){
   :root{--gutter:20px}
+  .clipControls{grid-template-columns:minmax(200px,1fr) repeat(2,minmax(88px,.4fr));gap:12px}
+  .clipPlanner{grid-column:1/-1;padding:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
   nav button svg{display:none}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .recentHead+#tiles .tile{flex-basis:31%}
@@ -357,6 +373,8 @@ dialog pre{max-height:26dvh;overflow:auto;font:14px/1.5 var(--text);background:v
 }
 @media(max-width:600px){
   :root{--gutter:16px}
+  .clipControls{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px;padding-top:12px}
+  .clipControls>label:first-child{grid-column:1/-1}
   .logo{font-size:21px;gap:4px}
   .logo svg{width:24px}
   .nav{gap:8px;padding-top:11px}
@@ -418,6 +436,7 @@ dialog pre{max-height:26dvh;overflow:auto;font:14px/1.5 var(--text);background:v
 }
 @media(max-width:400px){
   :root{--gutter:12px}
+  .hero h1 .badge{display:none}
   .switch button{padding-inline:7px;gap:4px}
   .switch button svg,.tuning button>svg:first-child{display:none}
   .sourcebar .primary{padding-inline:7px}

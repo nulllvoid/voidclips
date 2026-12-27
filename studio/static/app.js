@@ -6,6 +6,7 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&l
 const dur = n => Math.floor(Math.round(n)/60) + ':' + String(Math.round(n)%60).padStart(2,'0');
 const paths = {
   studio:'<path d="M4 4h16v16H4zM4 9h16M9 4 6 9m9-5-3 5m9-5-3 5"/><path d="m11 12 4 2.5-4 2.5z" fill="currentColor" stroke="none"/>',
+  clipstudio:'<path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M5 11v2m3-4v6m4-9v12m4-9v6m3-4v2" stroke-linecap="round"/>',
   library:'<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
   styles:'<path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/>',
   approved:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
@@ -66,9 +67,15 @@ async function api(path, body, signal) {
 }
 async function health() {
   try{ready=(await api('health')).chatgpt;}catch{ready=false;}
-  $('#health').setAttribute('aria-label',ready?'ChatGPT connected':'Check ChatGPT sign-in');
-  $('#health').innerHTML=`<span class="dot ${ready?'':'off'}"></span>${ready?'ChatGPT connected':'Check ChatGPT sign-in'}`;
+  showConnection();
   if(page()[0]==='setup' && data) setup();
+}
+function showConnection(){
+  const button=$('#health');
+  if(!button||ready===undefined)return;
+  const status=ready?'ChatGPT connected':page()[0]==='clipstudio'?'ChatGPT optional':'Check ChatGPT sign-in';
+  button.setAttribute('aria-label',status);
+  button.innerHTML=`<span class="dot ${ready?'':'off'}"></span>${status}`;
 }
 function setTheme(next){
   const dark=next==='dark';
@@ -111,10 +118,31 @@ function wave(){
     c.stroke();
   }
 }
-function studio(){
+function clipControls(){
+  return `<div class="clipControls" role="group" aria-label="ClipStudio selection">
+    <label>Highlight mode<select id="clipMode" aria-describedby="clipHint">
+      <option value="auto">Auto · speech + motion</option>
+      <option value="speech">Speech · sentences</option>
+      <option value="visual">Visual · movement</option>
+    </select></label>
+    <label>Min (sec)<input id="clipMin" type="number" min="8" max="54" required value="15"></label>
+    <label>Max (sec)<input id="clipMax" type="number" min="8" max="54" required value="45"></label>
+    <div class="clipPlanner">
+      <label class="tick"><input id="useChatGPT" type="checkbox" checked>Use ChatGPT</label>
+      <p class="small" id="clipHint" aria-live="polite"></p>
+    </div>
+  </div>`;
+}
+function clipOptions(){
+  const mode=$('#clipMode')?.value;
+  if(!mode)return null;
+  return {pipeline:'clipstudio',clip_mode:mode,min_seconds:Number($('#clipMin').value),
+    max_seconds:Number($('#clipMax').value),use_chatgpt:mode!=='visual'&&$('#useChatGPT').checked};
+}
+function studio(clip=false){
   main.innerHTML=`<form id="new" class="hero">
     <canvas aria-hidden="true"></canvas>
-    <h1>Turn a video into <em>Reels</em></h1>
+    <h1>${clip?'Create with <em>ClipStudio</em>&nbsp;<span class="badge">7.2</span>':'Turn a video into <em>Reels</em>'}</h1>
     <div class="switch" role="group" aria-label="Video source">${[['youtube','yt','YouTube'],['local','upload','Local files'],['practice','film','Practice']].map(([k,i,t])=>btn(k,icon(i)+t)).join('')}</div>
     <div class="sourcebar">
       <div class="field" data-source="youtube">${icon('link',21)}<input id="url" type="url" inputmode="url" placeholder="Paste a YouTube link" required aria-label="YouTube link"></div>
@@ -132,11 +160,12 @@ function studio(){
       <button type="button" data-do="brief" aria-controls="brief" aria-expanded="false">${icon('settings',17)}Editing brief${icon('down',14)}</button>
       <button type="button" data-do="appearance" aria-controls="appearance" aria-expanded="false">${icon('styles',17)}Style & layout${icon('down',14)}</button>
     </div>
+    ${clip?clipControls():''}
     <div class="fields" id="brief" hidden>
       <label>Speech language<select id="language"><option value="auto">Detect automatically</option><option value="en">English</option><option value="hi">Hindi or Hinglish</option></select></label>
       ${captionControls()}
       <p class="small" style="grid-column:1/-1">Stories are planned in English. Hindi captions keep English words as heard. Roman Hinglish uses local transliteration.</p>
-      <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="actionMode">Action highlights · Find movement, scene changes or sound peaks locally. Skip speech recognition and automatic subtitles.</label>
+      ${clip?'':'<label class="tick" style="grid-column:1/-1"><input type="checkbox" id="actionMode">Action highlights · Find movement, scene changes or sound peaks locally. Skip speech recognition and automatic subtitles.</label>'}
       <label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label>
       <label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label>
       <label class="tick" style="grid-column:1/-1"><input type="checkbox" id="previewFirst">Shortlist stories first. Listen, trim and preview shots in Library before rendering the reels you choose.</label>
@@ -166,10 +195,22 @@ function cameraOptions(){
 function describeOptions(){
   const form=$('#new');
   if(!form)return;
-  const actionMode=$('#actionMode')?.checked===true;
-  if($('#planningPolicy'))$('#planningPolicy').textContent=actionMode?'Action mode uses local picture and sound measurements.':'ChatGPT receives the transcript, brief, style and scene timings.';
-  if(actionMode)$('#shareFrames').checked=false;
-  $('#shareFrames').disabled=$('#language').disabled=actionMode;
+  const clip=clipOptions();
+  const actionMode=clip?clip.clip_mode==='visual':$('#actionMode')?.checked===true;
+  const local=clip?!clip.use_chatgpt:actionMode;
+  if(clip){
+    $('#useChatGPT').disabled=actionMode;
+    const hint=actionMode?'Visual mode skips transcription and subtitles.':
+      clip.use_chatgpt?'ClipStudio ranks clips locally if ChatGPT is unavailable.':'ClipStudio ranks clips on this PC.';
+    if($('#clipHint').textContent!==hint)$('#clipHint').textContent=hint;
+  }
+  if($('#planningPolicy'))$('#planningPolicy').textContent=local?
+    (clip?'Selection stays on this PC.':'Action mode uses local picture and sound measurements.'):
+    clip?'ChatGPT receives shortlisted passages, the title, brief, style and scene timings.':
+    'ChatGPT receives the transcript, brief, style and scene timings.';
+  if(local)$('#shareFrames').checked=false;
+  $('#shareFrames').disabled=local;
+  $('#language').disabled=actionMode;
   for(const key of ['#captionLanguage','#captionGlossary','#followSpeaker','#smartZoom']){
     const input=$(key);
     if(input)input.disabled=actionMode;
@@ -182,7 +223,7 @@ function describeOptions(){
     ['#topic','#styleKind','#layout'].some(k=>$(k).value!=='auto'));
   $('[data-do=brief]').classList.toggle('custom',edited);
   $('[data-do=appearance]').classList.toggle('custom',styled);
-  $('#imagePolicy').textContent=$('#shareFrames').checked?'Includes up to 24 sample frames.':'Images stay local.';
+  $('#imagePolicy').textContent=clip&&local?'':$('#shareFrames').checked?'Includes up to 24 sample frames.':'Images stay local.';
 }
 function choose(kind){
   if(kind!==sourceKind)$('#shareFrames').checked=false;
@@ -206,13 +247,14 @@ function reelStatus(r,p){
   if(['failed','uncertain'].includes(r.state))return 'attention';
   return r.state;
 }
+const creatorView=view=>view==='studio'||view==='clipstudio';
 function visibleReels(rows,view,settings){
-  if(view==='studio')return rows.slice(0,5);
+  if(creatorView(view))return rows.slice(0,5);
   const query=settings.query.trim().toLowerCase();
   const items=rows.filter(({r,p})=>{
     const matches=view==='library'?settings.state==='all'||settings.state===reelStatus(r,p):
       r.state===view||view==='approved'&&['queued','uncertain','posting'].includes(r.state);
-    return matches&&(!query||[r.plan?.title,r.title,p?.credit,p?.title,r.plan?.hook]
+    return matches&&(!query||[r.plan?.title,r.title,p?.credit,p?.title,r.plan?.hook,p?.pipeline]
       .some(s=>s?.toLowerCase().includes(query)));
   });
   if(settings.order==='oldest')items.reverse();
@@ -220,16 +262,17 @@ function visibleReels(rows,view,settings){
   if(settings.order==='longest')items.sort((a,b)=>(b.r.duration??0)-(a.r.duration??0));
   return items;
 }
+const clipLabel=p=>p?.pipeline==='clipstudio'?'<span class="clipLabel">ClipStudio</span> · ':'';
 function card({p,r}){
   const title=r.plan?.title||r.title||p?.title||'Untitled reel';
   const status=stage(r,p);
   const source=p?.credit||p?.title||instagramHandle();
-  return `<button class="tile" type="button" ${p?'data-go="reel/'+esc(r.id)+'"':'data-archive="'+esc(r.id)+'"'} aria-label="${esc(title)} · ${esc(status)}">
+  return `<button class="tile" type="button" ${p?'data-go="reel/'+esc(r.id)+'"':'data-archive="'+esc(r.id)+'"'} aria-label="${esc(title)} · ${esc(status)}${p?.pipeline==='clipstudio'?' · ClipStudio':''}">
     <span class="thumb">
       ${r.poster?`<img src="${esc(r.poster)}" alt="" loading="lazy" decoding="async">`:`<span class="noPoster">${icon('film',34)}</span>`}
       ${r.video?`<span class="play">${icon('play',16)}</span><span class="dur">${dur(r.duration||0)}</span>`:''}
     </span>
-    <span class="tileText"><strong title="${esc(title)}">${esc(title)}</strong><span class="muted">${esc(source)}</span></span>
+    <span class="tileText"><strong title="${esc(title)}">${esc(title)}</strong><span class="muted">${clipLabel(p)}${esc(source)}</span></span>
     <span class="flag ${esc(reelStatus(r,p))}">${esc(status)}</span>
     ${r.video?`<span class="rowDuration">${dur(r.duration||0)}</span>`:''}
   </button>`;
@@ -255,7 +298,7 @@ function library(view){
 function job(p){
   const a=p.activity;
   if(!a && !p.error)return '';
-  return `<div class="job"><div class="row"><h3>${esc(p.title)}</h3>${a?`<span class="badge">${a.progress}%</span>`:btn('resume/'+p.id,'Resume','btn light')}</div>
+  return `<div class="job"><div class="row"><h3>${clipLabel(p)}${esc(p.title)}</h3>${a?`<span class="badge">${a.progress}%</span>`:btn('resume/'+p.id,'Resume','btn light')}</div>
   ${a?`<p>${esc(a.stage)}</p><progress value="${a.progress}" max="100"></progress>`:`<p class="fail">${esc(p.error)}</p>`}</div>`;
 }
 function list(){
@@ -271,18 +314,19 @@ function list(){
   if(view==='library'&&$('#storyTools'))storyLibrary(rows);
   const count=$('#total');
   if(count)count.textContent=rows.length;
-  const layout=view==='studio'?'grid':shelf.layout;
-  const filtered=view!=='studio'&&(shelf.query.trim()||shelf.state!=='all');
+  const creator=creatorView(view);
+  const layout=creator?'grid':shelf.layout;
+  const filtered=!creator&&(shelf.query.trim()||shelf.state!=='all');
   const message=filtered?'Try a different search or clear your filters.':({
     approved:'Approve a reviewed draft to save its export here.',
     published:'Your published reels and their Instagram links will appear here.',
     studio:'Add a YouTube link or local file to create your first draft.',
     library:'Generate your first reel in Studio to start your library.'
-  })[view];
+  })[creator?'studio':view];
   const html=rows.length?`<div class="tiles ${layout}">${rows.map(card).join('')}</div>`:
     `<div class="empty">${icon(filtered?'search':'film',30)}<h3>${filtered?'No matching reels':'No reels yet'}</h3>
     <p>${message}</p>${filtered?btn('clearSearch','Clear filters','btn light'):
-      view==='studio'?'':go(view==='library'?'studio':'library',view==='library'?'Open Studio':'Browse library','btn light')}</div>`;
+      creator?'':go(view==='library'?'studio':'library',view==='library'?'Open Studio':'Browse library','btn light')}</div>`;
   if(tiles.dataset.prev!==html){tiles.innerHTML=html;tiles.dataset.prev=html;}
 }
 function setup(){
@@ -290,6 +334,7 @@ function setup(){
   main.innerHTML=`<div class="stack setup">${go('studio',icon('left')+'Studio','back')}<h2>Connections</h2>
     <section class="panel"><div class="row"><h3>ChatGPT via Codex</h3>${btn('check','Check again','btn light')}</div>
     <div class="${ready?'hint':'fail'}">${ready?'Signed in with ChatGPT. Story selection uses your current plan.':'Sign in with ChatGPT in Codex or run codex login, then check again.'}</div>
+    <p>${go('clipstudio','ClipStudio','link')} can rank clips locally without signing in. Clear <b>Use ChatGPT</b> to keep selection on this PC.</p>
     <p>Studio transcribes, measures scenes, checks cuts and renders on this PC. It sends the source title, transcript, brief, selected style guidance and shot timings to ChatGPT through Codex. Enable sample images in the editing brief to include a temporary sheet of low-resolution source frames. The video and audio files stay local during editing.</p>
     <p>Requests count toward your ${out('https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan','Codex usage limits')}. Studio does not use an API key or switch to another provider. If usage runs out, resume after your limit resets.</p>
     <p>Files stay in <code>.studio</code> and <code>Exports</code> in this project. Leave the launcher window open until rendering is complete.</p>
@@ -667,14 +712,15 @@ function draw(){
   if(modal.open)modal.close();
   const [view,id]=page();
   const section=['reel','shortlist'].includes(view)?'library':view;
-  const names={studio:'Studio',library:'Library',styles:'Styles',approved:'Approved',published:'Published',results:'24h results'};
+  showConnection();
+  const names={studio:'Studio',clipstudio:'ClipStudio',library:'Library',styles:'Styles',approved:'Approved',published:'Published',results:'24h results'};
   document.title=`${view==='reel'?'Review reel':view==='shortlist'?'Story shortlist':view==='setup'?'Connections':names[view]||'Studio'} · VOIDCLIPS`;
   $('#sections').innerHTML=Object.entries(names).map(([k,v])=>
     `<button type="button" data-go="${k}" ${section===k?'aria-current="page"':''}>${icon(k,17)}${v}</button>`).join('');
   const active=$('#sections [aria-current]');
   if(active&&$('#sections').scrollWidth>$('#sections').clientWidth)
     $('#sections').scrollLeft=active.offsetLeft-10;
-  if(view==='studio')studio();
+  if(creatorView(view))studio(view==='clipstudio');
   else if(view==='shortlist')showShortlist(id);
   else if(view==='reel')review(id);
   else if(view==='styles')styleLibrary();
@@ -745,13 +791,18 @@ async function create(form){
   fields.layout=$('#layout').value;
   fields.style_reference=$('#styleReference').value;
   fields.use_preferences=$('#usePreferences').checked;
-  fields.action_mode=$('#actionMode')?.checked===true;
-  fields.share_frames=!fields.action_mode&&$('#shareFrames').checked;
+  const clip=clipOptions();
+  if(clip){
+    if(![clip.min_seconds,clip.max_seconds].every(t=>Number.isInteger(t)&&t>=8&&t<=54)||
+       clip.min_seconds>clip.max_seconds)throw Error('Choose a clip range from 8 to 54 seconds. The minimum cannot exceed the maximum.');
+    Object.assign(fields,clip);
+  }else fields.action_mode=$('#actionMode')?.checked===true;
+  fields.share_frames=(clip?clip.use_chatgpt:!fields.action_mode)&&$('#shareFrames').checked;
   fields.preview_first=$('#previewFirst')?.checked===true;
   Object.assign(fields,cameraOptions());
   fields.caption_language=$('#captionLanguage')?.value||'en';
   fields.glossary=$('#captionGlossary')?.value||'';
-  if(fields.action_mode)Object.assign(fields,{caption_language:'en',glossary:'',follow_speaker:false,smart_zoom:false});
+  if(fields.action_mode||clip?.clip_mode==='visual')Object.assign(fields,{caption_language:'en',glossary:'',follow_speaker:false,smart_zoom:false});
   try{
     b.disabled=true;
     form.inert=true;
@@ -767,6 +818,12 @@ async function create(form){
     await api('create',fields);
     if(form.isConnected){
       form.reset();
+      if(clip){
+        $('#clipMode').value=clip.clip_mode;
+        $('#clipMin').value=clip.min_seconds;
+        $('#clipMax').value=clip.max_seconds;
+        $('#useChatGPT').checked=clip.use_chatgpt;
+      }
       if($('#captionGlossary'))try{$('#captionGlossary').value=localStorage.getItem('voidclips-glossary')||'';}catch{}
       $('#styleReference',form).value='';
       choose(sourceKind);chooseStyle();
@@ -799,6 +856,17 @@ async function act(action,button){
   if(op==='close'){modal.close();return;}
   if(op==='rememberNames')return rememberNames();
   if(op==='privacy'){
+    const clip=clipOptions();
+    if(clip){
+      showDialog('ClipStudio selection',`<p>${clip.clip_mode==='visual'?'Visual mode finds activity on this PC without transcribing speech.':
+        clip.clip_mode==='speech'?'Speech mode ranks complete passages from the transcript.':
+        'Auto combines speech with motion and can use visual highlights if speech is missing.'}</p>
+        <p>${clip.use_chatgpt?'Selection uses your ChatGPT plan through Codex. Usage limits apply. ChatGPT receives shortlisted transcript passages, the title, brief, style guidance and scene timings. You can share up to 24 sample frames in the editing brief. ClipStudio ranks clips locally if the connection is unavailable.':
+        'Selection runs locally. ClipStudio sends no transcript or images to ChatGPT.'}</p>
+        <p>The time limits apply to each initial clip. ClipStudio skips the closing card and may produce fewer clips if the source is short.</p>
+        <p>Video and audio stay on this PC during editing. Drafts go to Library for review.</p>`);
+      return;
+    }
     if($('#actionMode')?.checked){
       showDialog('Local action highlights','<p>Studio finds motion, sound peaks and changes near the edges of the screen. The focus field weights those cues. It cannot read scores or identify specific game events. Review each result before exporting.</p>');
       return;

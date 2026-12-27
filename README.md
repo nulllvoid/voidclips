@@ -15,6 +15,20 @@ After [setting up the runtime](#runtime-and-tests), open **Start VOIDCLIPS.cmd**
 
 Drafts are 1080 × 1920 H.264 MP4s with AAC sound and timed captions. A maximum of 54 seconds of selected footage leaves room for an optional closing card. Rendering uses the saved source transcript and locally checks selected audio for new projects. New imports retain compatible AAC, align delayed audio and use the cached multilingual model. Renders aim for −16 LUFS with peak protection, 48 kHz stereo AAC and a decoded peak check. Very dynamic or quiet clips may remain softer.
 
+## ClipStudio 7.2
+
+Open [ClipStudio](http://127.0.0.1:8731/#clipstudio) beside **Studio** for a second way to create Reels. It uses the same YouTube, local file and Practice inputs, editing brief, styles, shortlist, framing and review tools. The original Studio planner remains the default. Search for `ClipStudio` in Library to see these drafts.
+
+Choose one to five clips and set a range of 8–54 seconds per clip (default 15–45). ClipStudio selects continuous, non-overlapping passages in source order. It may return fewer clips if the video is short. Initial clips end on the source footage without a closing card. Manual edits can change the timing later.
+
+- **Auto** ranks complete sentences by opening, length, speech density, focus and visual activity. It switches to visual selection when the decoder finds no speech.
+- **Speech** ranks the spoken passages without the motion bonus. Use a wider range if a complete thought will not fit.
+- **Visual** ranks movement, scene changes and sound peaks locally. It skips transcription, automatic captions and ChatGPT. Use **Find another moment** to compare alternatives.
+
+For Auto and Speech, **Use ChatGPT** lets the existing Codex sign-in choose from locally ranked passages and write titles and captions. Shortlisted speech, the source title, brief, relevant style information and scene timings go to ChatGPT. Sample frames require a separate opt-in. If sign-in, usage limits or invalid suggestions prevent a complete selection, ClipStudio can fill gaps locally. The draft shows which method ran. Clear **Use ChatGPT** to keep selection and headline generation on this PC. No Anthropic or OpenAI API key is needed.
+
+The integration adapts the ClipStudio 7.2 selection and headline logic to Studio’s existing transcriber, shot measurements, renderer and project queue. It does not start a second server or connect a publishing service.
+
 ## Hindi and English captions
 
 Choose **Hindi or Hinglish** for a mixed conversation, or **Detect automatically** for an unknown source. Studio sends the English planning transcript for story selection. For Hindi speech it also creates a timed original-language transcript locally. This second pass takes extra time. The recording is unchanged.
@@ -129,7 +143,7 @@ Disconnected, interrupted before sharing, or explicitly export-only approvals st
 
 ## Plan, privacy and recovery
 
-- Studio requires Codex signed in with ChatGPT. The connection indicator checks the sign-in method locally. It does not show remaining usage. Sign in with ChatGPT in Codex if needed, then choose **Check again**.
+- The original Studio speech planner requires Codex signed in with ChatGPT. ClipStudio also supports local selection. The connection indicator checks sign-in locally. It does not show remaining usage. Sign in with ChatGPT in Codex if needed, then choose **Check again**.
 - The planner filters API credentials out of its environment, rejects API-key sign-in and uses no alternate model provider. It does not purchase credits. [Codex usage counts against your ChatGPT plan](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan). Account-level extra usage settings still apply. If the service returns a usage limit, wait until reset and use **Resume**.
 - The source title, eligible transcript, speech and shot timings, editing focus and relevant style guidance are sent to Codex online. The optional image sheet includes up to 24 low-resolution frames. The temporary sheet is cleared locally after the request. Video and audio files stay on this PC during editing. A YouTube import contacts YouTube. Publishing sends the selected media and caption to Instagram.
 - Local processing uses FFmpeg and the cached English-capable Whisper small model. The local server binds to IPv4 loopback. Use it on a trusted computer. Project sources, transcripts, drafts, historical renders and incomplete imports remain in `.studio`. Keep it and `Exports` private. Preserve `.studio/publish-receipts` and `.studio/published` for duplicate prevention.
