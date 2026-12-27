@@ -69,8 +69,8 @@ function styleCard(e){
 }
 function styleLibrary(){
   main.innerHTML=`<div class="stack">
-    <div class="row"><h2>Editing styles</h2>${btn('addStyle','+ Reference Reel','btn dark')}</div>
-    <p>These presets are starting points. A matching topic or layout adds an opening question unless you chose to start on footage. Each type keeps its own feedback for future edits.</p>
+    <div class="row pageTitle"><h1>Editing styles</h1>${btn('addStyle',icon('plus')+'Reference Reel','btn primary')}</div>
+    <p>Choose a starting style when you create a reel. Studio keeps your feedback separate for each video type.</p>
     <div class="styleGrid">${Object.values(data.styles.profiles).map(p=>`<article class="panel styleCard">
       <div class="row"><h3>${esc(p.label)}</h3><span class="badge">${p.example_count?p.example_count+' active':'Preset'}</span></div>
       <p>${esc(p.advice)}</p><div class="small muted">${describeStyle(p)}</div>
@@ -79,7 +79,7 @@ function styleLibrary(){
     <p class="small">Newer choices take priority. Studio uses up to four recent notes per type. A specific reference takes priority over the defaults. Forgetting an example removes it from future editing decisions.</p>
     ${data.styles.entries.length?`<div class="styleGrid">${data.styles.entries.map(styleCard).join('')}</div>`:
      `<section class="panel empty"><h3>No saved examples yet</h3><p>Open a Reel and choose <b>Style feedback</b>, or add a reference from Instagram.</p></section>`}
-    <div id="error" class="fail" hidden></div>
+    <div id="error" role="alert" class="fail" hidden></div>
   </div>`;
 }
 function preferenceInputs(settings={}){
@@ -177,7 +177,7 @@ async function saveStyle(form,body){
     if(page()[0]==='styles')styleLibrary();
     if($('#styleReference')){
       $('#styleReference').innerHTML=examples(saved.usable?saved.id:$('#styleReference').value);
-      chooseStyle();
+      chooseStyle();describeOptions();
     }
     if(!form.isConnected)return;
     const summary=saved.warning?saved.warning+' '+(saved.usable?'Your preferences were saved.':'The link was bookmarked only.'):
@@ -189,6 +189,10 @@ async function saveStyle(form,body){
 document.addEventListener('change',event=>{
   const field=event.target;
   if(['styleKind','styleReference','usePreferences','topic','layout'].includes(field.id))chooseStyle();
-  if(field.id==='exampleFile')$('#exampleRights').hidden=!field.files.length;
+  if(field.id==='exampleFile'){
+    const consent=$('#exampleRights');
+    consent.hidden=!field.files.length;
+    $('input',consent).checked=false;
+  }
   if(field.name==='kind'&&activeReport&&$('#editAdvice'))$('#editAdvice').textContent=advice(activeReport,field.value);
 });

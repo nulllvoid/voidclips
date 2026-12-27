@@ -5,6 +5,21 @@ const main = $('#main'), modal = $('#modal');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const dur = n => Math.floor(Math.round(n)/60) + ':' + String(Math.round(n)%60).padStart(2,'0');
 const paths = {
+  studio:'<path d="M4 4h16v16H4zM4 9h16M9 4 6 9m9-5-3 5m9-5-3 5"/><path d="m11 12 4 2.5-4 2.5z" fill="currentColor" stroke="none"/>',
+  library:'<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+  styles:'<path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/>',
+  approved:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  published:'<path d="M20 3 3 10l7 3 4 8 6-18zM10 13 20 3"/>',
+  results:'<path d="M4 20V10m8 10V4m8 16v-7"/>',
+  themeLight:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  themeDark:'<path d="M20.8 13A9 9 0 0 1 11 3.2 9 9 0 1 0 20.8 13z"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M10 2h4l.7 2.4 2.2 1.2 2.4-.5 2 3.5-1.7 1.9v3l1.7 1.9-2 3.5-2.4-.5-2.2 1.2L14 22h-4l-.7-2.4-2.2-1.2-2.4.5-2-3.5 1.7-1.9v-3L2.7 8.6l2-3.5 2.4.5 2.2-1.2z"/>',
+  search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
+  list:'<path d="M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1"/>',
+  plus:'<path d="M12 4v16M4 12h16"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
+  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
   link:'<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.8-1.8"/>',
   arrow:'<path d="M4 12h16m-7-7 7 7-7 7"/>',
   left:'<path d="M20 12H4m7 7-7-7 7-7"/>',
@@ -17,7 +32,7 @@ const paths = {
   close:'<path d="m5 5 14 14M19 5 5 19"/>',
   external:'<path d="M5 19 19 5M6 5h13v13"/>'
 };
-const icon = (n,w=18) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${paths[n]}</svg>`;
+const icon = (n,w=18) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[n]}</svg>`;
 const go = (to,body,cls='') => `<button type="button" data-go="${to}" class="${cls}">${body}</button>`;
 const btn = (id,body,cls='') => `<button type="button" data-do="${id}" class="${cls}">${body}</button>`;
 const out = (url,body,cls='link') => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" class="${cls}">${body}</a>`;
@@ -51,57 +66,102 @@ async function api(path, body) {
 }
 async function health() {
   try{ready=(await api('health')).chatgpt;}catch{ready=false;}
+  $('#health').setAttribute('aria-label',ready?'ChatGPT connected':'Check ChatGPT sign-in');
   $('#health').innerHTML=`<span class="dot ${ready?'':'off'}"></span>${ready?'ChatGPT connected':'Check ChatGPT sign-in'}`;
   if(page()[0]==='setup' && data) setup();
 }
+function setTheme(next){
+  const dark=next==='dark';
+  document.documentElement.dataset.theme=next;
+  const toggle=$('#theme');
+  toggle.innerHTML=icon(dark?'themeLight':'themeDark',19);
+  toggle.title=dark?'Use light theme':'Use dark theme';
+  toggle.setAttribute('aria-label',toggle.title);
+  toggle.hidden=false;
+}
+function initShell(){
+  let theme='dark';
+  try{if(localStorage.getItem('voidclips-theme')==='light')theme='light';}catch{}
+  setTheme(theme);
+  $('#settings').innerHTML=icon('gear',20);
+  $('.skip').addEventListener('click',e=>{e.preventDefault();main.focus();});
+}
 function wave(){
-  const cv=$('canvas');
-  cv.width=1430;cv.height=380;
-  const c=cv.getContext('2d');
-  const g=c.createLinearGradient(0,0,1430,0);
-  g.addColorStop(0,'#c5fa5500');g.addColorStop(.44,'#c5fa55aa');g.addColorStop(.9,'#c5fa55');
-  c.strokeStyle=g;c.lineWidth=1.6;
-  for(let j=0;j<36;j++){
-    const s=j/36;
+  // A static, layered waveform. One paint per visit, no idle animation loop.
+  const cv=$('.hero canvas');
+  const c=cv?.getContext('2d');
+  if(!c)return;
+  cv.width=1480;cv.height=436;
+  const color=c.createLinearGradient(0,0,1480,0);
+  for(const [at,col] of [[0,'#c1ff4c00'],[.31,'#bcf35c9c'],[.62,'#dbff85'],[.97,'#b9f94e']])
+    color.addColorStop(at,col);
+  c.strokeStyle=color;
+  // The near and far edges of the ribbon cross at different frequencies.
+  for(let i=0;i<73;i++){
+    const a=i/72;
+    c.lineWidth=i%6===0?2.2:1.25;
+    c.globalAlpha=.14+.7*Math.pow(Math.abs(2*a-1),2);
     c.beginPath();
-    for(let x=0;x<1430;x+=3){
-      const t=x/1430;
-      const y=197-40*t+(1-s)*33+Math.sin(t*12+2.4*s)*90*Math.sin(3*t)+Math.cos(t*19-3*s)*50*t+Math.cos(t*9+s)*53;
+    for(let x=0;x<=1480;x+=3){
+      const t=x/1480;
+      const y=201-54*t+Math.sin(9*t+1.9*a)*101+Math.cos(14*t+3.6*a)*71
+        +Math.sin(4*t-5*a)*33+72*a;
       c.lineTo(x,y);
     }
-    c.globalAlpha=.35+.45*Math.pow(Math.cos(s*3.1),2);
     c.stroke();
   }
 }
 function studio(){
   main.innerHTML=`<form id="new" class="hero">
     <canvas aria-hidden="true"></canvas>
-    <div class="kicker"><i></i>Reel creator</div>
-    <h1>Turn a video into Reels</h1>
-    <div class="switch">${[['youtube','yt','YouTube'],['local','upload','Local files'],['practice','film','Practice']].map(([k,i,t])=>btn(k,icon(i)+t)).join('')}</div>
+    <h1>Turn a video into <em>Reels</em></h1>
+    <div class="switch" role="group" aria-label="Video source">${[['youtube','yt','YouTube'],['local','upload','Local files'],['practice','film','Practice']].map(([k,i,t])=>btn(k,icon(i)+t)).join('')}</div>
     <div class="sourcebar">
-      <div class="field" data-source="youtube">${icon('link',21)}<input id="url" type="url" placeholder="Paste a YouTube link" required aria-label="YouTube link"></div>
-      <div class="field file" data-source="local"><label>Video<input type="file" id="video" accept="video/*" required></label><label>Separate audio (optional)<input type="file" id="audio" accept="audio/*"></label></div>
+      <div class="field" data-source="youtube">${icon('link',21)}<input id="url" type="url" inputmode="url" placeholder="Paste a YouTube link" required aria-label="YouTube link"></div>
+      <div class="field file" data-source="local"><label>Video<input type="file" id="video" accept="video/*" required></label><label>Audio (optional)<input type="file" id="audio" accept="audio/*"></label></div>
       <div class="field" data-source="practice">${icon('film')} Local video · .studio/practice.mp4</div>
       <div class="count"><select id="count" aria-label="Number of reels">${[1,2,3,4,5].map(i=>`<option value="${i}" ${i===3?'selected':''}>${i} Reel${i>1?'s':''}</option>`).join('')}</select></div>
-      <button type="submit" class="btn primary">${icon('cut')}Generate Reels</button>
+      <button type="submit" class="btn primary">${icon('cut',19)}Generate Reels</button>
     </div>
-    <div class="row under">
+    <div class="under">
       <label class="tick" data-source="youtube"><input type="checkbox" required id="rights">I have permission to download and reuse this video. It contains no protected music.</label>
       <span data-source="local">Use an authorized copy. Up to 4 GB per file.</span>
       <span data-source="practice">Optional separate audio in .studio/practice.m4a. Publishing is disabled.</span>
-      ${btn('brief',icon('settings')+'Editing brief')}
     </div>
-    <div class="fields" id="brief" hidden><label>Speech language<select id="language"><option value="auto">Detect and translate to English</option><option value="en">English</option><option value="hi">Hindi or Hinglish to English</option></select></label><label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label><label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label></div>
-    ${styleControls()}
-    <label class="tick small" id="frameChoice" hidden><input type="checkbox" id="shareFrames">Include a sheet of up to 24 sample images with this request so ChatGPT can see the action.</label>
-    <div class="small privacy">ChatGPT receives your transcript, editing brief, style guidance and scene timings through Codex. Images are optional. ${go('setup','Plan & privacy')}</div>
-    <div class="fail" id="error" hidden></div>
+    <div class="tuning">
+      <button type="button" data-do="brief" aria-controls="brief" aria-expanded="false">${icon('settings',17)}Editing brief${icon('down',14)}</button>
+      <button type="button" data-do="appearance" aria-controls="appearance" aria-expanded="false">${icon('styles',17)}Style & layout${icon('down',14)}</button>
+    </div>
+    <div class="fields" id="brief" hidden>
+      <label>Speech language<select id="language"><option value="auto">Detect and translate to English</option><option value="en">English</option><option value="hi">Hindi or Hinglish to English</option></select></label>
+      <label>Story focus<input id="focus" maxlength="350" placeholder="What should viewers learn?"></label>
+      <label>Source credit<input id="credit" maxlength="70" placeholder="Creator or channel"></label>
+      <label class="tick" id="frameChoice"><input type="checkbox" id="shareFrames">Share up to 24 sample frames with ChatGPT to guide visual selection.</label>
+    </div>
+    <div id="appearance" hidden>${styleControls()}</div>
+    <div class="privacy">${icon('lock',14)}<span>ChatGPT receives the transcript, brief, style and scene timings. <span id="imagePolicy">Images stay local.</span> ${btn('privacy','Plan & privacy')}</span>
+      <span class="format">9:16 <i></i> 1080 × 1920</span>
+    </div>
+    <div class="fail" id="error" role="alert" hidden></div>
   </form>
-  <div id="jobs"></div><div class="row gap"><h2>Recent Reels</h2><div class="tools">${go('results','24h results','link')}${go('library','View library '+icon('arrow'),'link')}</div></div><div id="tiles"></div>`;
+  <div id="jobs" aria-live="polite"></div>
+  <div class="row recentHead"><h2>Recent reels</h2>${go('library','View library '+icon('arrow',17),'link')}</div>
+  <div id="tiles"></div>`;
   wave();choose(sourceKind);chooseStyle();list();
 }
+function describeOptions(){
+  const form=$('#new');
+  if(!form)return;
+  const edited=Boolean($('#focus').value.trim()||$('#language').value!=='auto'||$('#shareFrames').checked||
+    (sourceKind!=='practice'&&$('#credit').value.trim()));
+  const styled=Boolean($('#styleReference').value||!$('#usePreferences').checked||
+    ['#topic','#styleKind','#layout'].some(k=>$(k).value!=='auto'));
+  $('[data-do=brief]').classList.toggle('custom',edited);
+  $('[data-do=appearance]').classList.toggle('custom',styled);
+  $('#imagePolicy').textContent=$('#shareFrames').checked?'Includes up to 24 sample frames.':'Images stay local.';
+}
 function choose(kind){
+  if(kind!==sourceKind)$('#shareFrames').checked=false;
   sourceKind=kind;
   $$('[data-source]').forEach(el=>{
     el.hidden=el.dataset.source!==kind;
@@ -110,15 +170,63 @@ function choose(kind){
   $$('.switch button').forEach(b=>{b.classList.toggle('active',kind===b.dataset.do);b.setAttribute('aria-pressed',kind===b.dataset.do);});
   $('#credit').parentElement.hidden=kind==='practice';
   $('#rights').checked=false;
+  $('#error').hidden=true;
+  describeOptions();
+}
+const shelf={query:'',state:'all',order:'recent',layout:'grid'};
+const filters={all:'All statuses',review:'For review',approved:'Approved',published:'Published',
+  busy:'In progress',attention:'Needs attention',practice:'Practice'};
+function reelStatus(r,p){
+  if(r.state==='review'&&p?.kind==='practice')return 'practice';
+  if(['rendering','posting','queued'].includes(r.state))return 'busy';
+  if(['failed','uncertain'].includes(r.state))return 'attention';
+  return r.state;
+}
+function visibleReels(rows,view,settings){
+  if(view==='studio')return rows.slice(0,5);
+  const query=settings.query.trim().toLowerCase();
+  const items=rows.filter(({r,p})=>{
+    const matches=view==='library'?settings.state==='all'||settings.state===reelStatus(r,p):
+      r.state===view||view==='approved'&&['queued','uncertain','posting'].includes(r.state);
+    return matches&&(!query||[r.plan?.title,r.title,p?.credit,p?.title,r.plan?.hook]
+      .some(s=>s?.toLowerCase().includes(query)));
+  });
+  if(settings.order==='oldest')items.reverse();
+  if(settings.order==='shortest')items.sort((a,b)=>(a.r.duration??Infinity)-(b.r.duration??Infinity));
+  if(settings.order==='longest')items.sort((a,b)=>(b.r.duration??0)-(a.r.duration??0));
+  return items;
 }
 function card({p,r}){
-  return `<button class="tile" type="button" ${p?'data-go="reel/'+r.id+'"':'data-archive="'+r.id+'"'}>
-    <span class="thumb">${r.poster?`<img src="${esc(r.poster)}" alt="" loading="lazy">`:''}
-      <span class="flag ${r.state}">${stage(r,p)}</span>
-      ${r.video?`<span class="play">${icon('play',15)}</span><span class="dur">${dur(r.duration)}</span>`:''}
+  const title=r.plan?.title||r.title||p?.title||'Untitled reel';
+  const status=stage(r,p);
+  const source=p?.credit||p?.title||instagramHandle();
+  return `<button class="tile" type="button" ${p?'data-go="reel/'+esc(r.id)+'"':'data-archive="'+esc(r.id)+'"'} aria-label="${esc(title)} · ${esc(status)}">
+    <span class="thumb">
+      ${r.poster?`<img src="${esc(r.poster)}" alt="" loading="lazy" decoding="async">`:`<span class="noPoster">${icon('film',34)}</span>`}
+      ${r.video?`<span class="play">${icon('play',16)}</span><span class="dur">${dur(r.duration||0)}</span>`:''}
     </span>
-    <strong>${esc(r.plan?.title||r.title)}</strong>
-    <span class="muted">${p?esc(p.credit||p.title):instagramHandle()} · ${p?(r.state==='published'?'Instagram':'9:16'):'Archive'}</span></button>`;
+    <span class="tileText"><strong title="${esc(title)}">${esc(title)}</strong><span class="muted">${esc(source)}</span></span>
+    <span class="flag ${esc(reelStatus(r,p))}">${esc(status)}</span>
+    ${r.video?`<span class="rowDuration">${dur(r.duration||0)}</span>`:''}
+  </button>`;
+}
+function library(view){
+  if(shelf.view!==view)Object.assign(shelf,{view,query:'',state:'all',order:'recent'});
+  main.innerHTML=`<div class="row pageTitle">
+      <h1>${view==='library'?'Reel library':label(view)} <span id="total"></span></h1>
+      <div class="tools">${view==='published'?go('results',icon('results')+'24h results','btn light'):''}
+      ${go('studio',icon('plus')+'New Reels','btn primary')}</div></div>
+    ${view==='library'?'<div id="jobs" aria-live="polite"></div>':''}
+    <div class="toolbar">
+      <label class="search">${icon('search',18)}<input type="search" id="reelSearch" placeholder="Search reels or sources" aria-label="Search reels or sources" value="${esc(shelf.query)}"></label>
+      ${view==='library'?`<select id="reelFilter" aria-label="Filter by status">${options(filters,shelf.state)}</select>`:''}
+      <select id="reelOrder" aria-label="Sort reels">${options({recent:'Newest first',oldest:'Oldest first',shortest:'Shortest first',longest:'Longest first'},shelf.order)}</select>
+      <div class="layoutSwitch" role="group" aria-label="Display reels">
+        ${['grid','list'].map(k=>`<button type="button" data-do="layout/${k}" aria-pressed="${shelf.layout===k}" aria-label="${label(k)} view" title="${label(k)} view">${icon(k==='grid'?'library':'list',17)}</button>`).join('')}
+      </div>
+    </div>
+    <div id="tiles"></div>`;
+  list();
 }
 function job(p){
   const a=p.activity;
@@ -128,14 +236,28 @@ function job(p){
 }
 function list(){
   const view=page()[0];
-  let rows=all();
-  if(view==='studio') rows=rows.slice(0,5);
-  else if(view!=='library')rows=rows.filter(({r})=>r.state===view||view==='approved'&&['queued','uncertain','posting'].includes(r.state));
-  const jobs=$('#jobs');
-  if(jobs)jobs.innerHTML=data.projects.map(job).join('');
   const tiles=$('#tiles');
   if(!tiles)return;
-  let html=rows.length?`<div class="tiles">${rows.map(card).join('')}</div>`:`<div class="panel empty stack"><p>${view==='approved'?'Approved exports will appear here. Open a draft to review it.':view==='published'?'Shared Reels with Instagram links will appear here.':'Your first Reels will appear here.'}</p></div>`;
+  const jobs=$('#jobs');
+  if(jobs){
+    const content=data.projects.map(job).join('');
+    if(jobs.dataset.prev!==content){jobs.innerHTML=content;jobs.dataset.prev=content;}
+  }
+  const rows=visibleReels(all(),view,shelf);
+  const count=$('#total');
+  if(count)count.textContent=rows.length;
+  const layout=view==='studio'?'grid':shelf.layout;
+  const filtered=view!=='studio'&&(shelf.query.trim()||shelf.state!=='all');
+  const message=filtered?'Try a different search or clear your filters.':({
+    approved:'Approve a reviewed draft to save its export here.',
+    published:'Your published reels and their Instagram links will appear here.',
+    studio:'Add a YouTube link or local file to create your first draft.',
+    library:'Generate your first reel in Studio to start your library.'
+  })[view];
+  const html=rows.length?`<div class="tiles ${layout}">${rows.map(card).join('')}</div>`:
+    `<div class="empty">${icon(filtered?'search':'film',30)}<h3>${filtered?'No matching reels':'No reels yet'}</h3>
+    <p>${message}</p>${filtered?btn('clearSearch','Clear filters','btn light'):
+      view==='studio'?'':go(view==='library'?'studio':'library',view==='library'?'Open Studio':'Browse library','btn light')}</div>`;
   if(tiles.dataset.prev!==html){tiles.innerHTML=html;tiles.dataset.prev=html;}
 }
 function setup(){
@@ -154,8 +276,9 @@ function setup(){
 }
 
 function showDialog(title,content){
-  modal.innerHTML=`<div class="stack"><div class="row"><h2>${esc(title)}</h2><button data-do="close" aria-label="Close">${icon('close',24)}</button></div>${content}<div id="dialog-error" class="fail" hidden></div></div>`;
+  modal.innerHTML=`<div class="stack"><div class="row"><h2 id="dialog-title">${esc(title)}</h2><button data-do="close" aria-label="Close">${icon('close',24)}</button></div>${content}<div id="dialog-error" role="alert" class="fail" hidden></div></div>`;
   if(!modal.open)modal.showModal();
+  modal.scrollTop=0;
 }
 modal.addEventListener('close',()=>{modal.innerHTML='';});
 function cut(c,i){
@@ -228,6 +351,11 @@ function snippets(){
     .concat(edits).sort((a,b)=>a.start-b.start);
   cueRows=cues(track,cuts);
   const warnings=cueRows.filter(c=>c.issues.size).length;
+  const subtitles=$('#tab-subtitles');
+  if(subtitles){
+    subtitles.textContent=warnings?'Subtitles ('+warnings+')':'Subtitles';
+    subtitles.title=warnings?warnings+' phrases to check':'Review timed phrases';
+  }
   $('#flags').textContent=warnings?' · '+warnings+' to check':'';
   $('#phrases').innerHTML=cueRows.map((c,i)=>`<div class="phrase">
     <span class="small">${c.start.toFixed(2)}–${c.end.toFixed(2)}s</span>
@@ -248,12 +376,13 @@ function cutChecks(p,r){
   if(!q||!r.strip)return '';
   const corrected=q.added+q.removed;
   return `<section class="panel checks">
-    <div class="row"><h3>Inside this cut</h3><span class="badge">${esc(q.shots)} shots</span></div>
-    ${p.source_story?`<p class="small"><strong>Source story</strong> · ${esc(p.source_story)}</p>`:''}
-    <div class="filmstrip" aria-label="Seek to a moment in the Reel">
+    <div class="row"><h3>Jump to a moment</h3><span class="badge">${esc(q.shots)} shots</span></div>
+    <div class="filmstrip" role="group" aria-label="Seek to a moment in the Reel">
       ${q.keyframes.map((k,i)=>btn('moment/'+i,`<span style="background-image:url('${esc(r.strip)}');background-position:${i*25}% center"></span>${k.time.toFixed(1)}s`,'moment')).join('')}
     </div>
-    <p class="small muted">Select a frame to jump to that moment. The cover comes from ${q.cover.toFixed(2)}s.</p>
+    ${q.warnings.map(w=>`<p class="small warning">${esc(w)}</p>`).join('')}
+    <details><summary>Render checks · Cover at ${q.cover.toFixed(2)}s</summary>
+    ${p.source_story?`<p class="small"><strong>Source story</strong> · ${esc(p.source_story)}</p>`:''}
     <div class="checkFacts small">
       <span>Audio checked against the cut</span>
       <span>${q.shown} of ${q.words} words highlighted</span>
@@ -261,29 +390,82 @@ function cutChecks(p,r){
       ${corrected?`<span>${corrected} caption words added or removed</span>`:''}
       ${q.adjustments?`<span>Cut boundaries adjusted</span>`:''}
       ${q.held_picture?`<span>Closing frame held for ${q.held_picture.toFixed(2)}s</span>`:''}
-    </div>
-    ${q.warnings.map(w=>`<p class="small warning">${esc(w)}</p>`).join('')}
+    </div></details>
   </section>`;
+}
+function editBar(p,r){
+  const reviewable=r.state==='review'&&p.kind!=='practice';
+  const live=canPublish();
+  const sections={overview:'Overview',cuts:'Cuts',subtitles:'Subtitles',picture:'Picture & caption'};
+  return `<div class="editBar">
+    <div class="editActions">
+      <div class="tools">
+        <button class="btn dark" type="submit" id="save" ${r.state!=='failed'?'disabled':''}>${r.state==='failed'?'Retry render':'Save changes'}</button>
+        ${r.state==='review'?'<button class="btn light" type="submit" id="rerender" title="Re-render with latest mix">Re-render</button>':''}
+        ${reviewable?btn('approve',live?'Approve & publish':'Approve & export','btn primary'):''}
+        <span id="changes" class="small muted" role="status"></span>
+      </div>
+      ${reviewable?`<p class="small">${live?'Approval queues a public Reel for @'+esc(data.instagram.username)+'.':'Approval saves local files. Live posting is disabled.'}</p>`:''}
+    </div>
+    <div class="editSections" role="tablist" aria-label="Reel editor">
+      ${Object.entries(sections).map(([key,title],i)=>`<button type="button" id="tab-${key}" role="tab"
+        aria-controls="pane-${key}" aria-selected="${i===0}" tabindex="${i?-1:0}">${title}</button>`).join('')}
+    </div>
+  </div>`;
+}
+function bindEditSections(form){
+  const tabs=$$('[role="tab"]',form);
+  function selectTab(tab){
+    for(const item of tabs){
+      const selected=item===tab;
+      item.setAttribute('aria-selected',String(selected));
+      item.tabIndex=selected?0:-1;
+      $('#'+item.getAttribute('aria-controls'),form).hidden=!selected;
+    }
+    if(form.getBoundingClientRect().top<0)form.scrollIntoView({block:'start'});
+  }
+  tabs.forEach((tab,i)=>{
+    tab.addEventListener('click',()=>selectTab(tab));
+    tab.addEventListener('keydown',e=>{
+      const next={Home:0,End:tabs.length-1,ArrowLeft:(i+tabs.length-1)%tabs.length,ArrowRight:(i+1)%tabs.length}[e.key];
+      if(next==null||e.altKey||e.ctrlKey||e.metaKey)return;
+      e.preventDefault();
+      selectTab(tabs[next]);tabs[next].focus();
+    });
+  });
+  // Reveal the first invalid field before native validation attempts to focus it.
+  // Keep the remaining panes mounted so their fields stay in FormData.
+  form.addEventListener('invalid',e=>{
+    const pane=e.target.closest('[role="tabpanel"]');
+    if(!pane)return;
+    if(e.target!==form.querySelector(':invalid')){e.preventDefault();return;}
+    if(pane.hidden)selectTab($('#'+pane.getAttribute('aria-labelledby'),form));
+    e.target.scrollIntoView({block:'center'});
+  },true);
 }
 function editor(p,r){
   const f=r.plan;
   const attr=k=>`name="${k}" value="${esc(f[k])}"`;
   return `<form id="edit" class="stack">
+    ${editBar(p,r)}
+    <div class="editPane stack" id="pane-overview" role="tabpanel" aria-labelledby="tab-overview">
     ${cutChecks(p,r)}
-    <section class="panel"><div class="row"><h3>Story</h3><span class="badge">Story score ${f.score}/100</span></div>
-      <p class="small">${esc(f.reason)}</p>
+    <section class="panel"><div class="row"><h3>Story</h3>${Number.isFinite(f.score)?`<span class="badge">Story score ${f.score}/100</span>`:''}</div>
+      ${f.reason?`<p class="small">${esc(f.reason)}</p>`:''}
       ${f.topic?`<p class="small hint">${esc(data.styles.topics[f.topic])} · ${esc(data.styles.layouts[f.layout])}${f.topic_requested&&f.topic!==f.topic_requested?' · The selected speech did not support the requested topic.':''}</p>`:''}
       <label>Library title<input ${attr('title')} maxlength="120" required></label>
       <label>Opening question<input ${attr('hook')} maxlength="100" required></label>
       <label>Opening style<select name="opening">${Object.entries({classic:'Classic headline',ticket:'Train ticket above the speaker',none:'No opening title'}).map(([k,v])=>`<option value="${k}" ${(f.opening||'classic')===k?'selected':''}>${v}</option>`).join('')}</select></label>
       <label>Closing takeaway (optional)<textarea name="takeaway" maxlength="150" placeholder="Leave blank to end on the footage">${esc(f.takeaway)}</textarea></label>
-    </section>
+    </section></div>
+    <div class="editPane stack" id="pane-cuts" role="tabpanel" aria-labelledby="tab-cuts" hidden>
     <section class="panel">
       <div class="row"><h3>Source cuts</h3><span id="length" class="badge"></span></div>
       <p class="small">Start and end times in seconds. Up to 54 seconds of footage plus an optional closing card. Source length ${p.duration.toFixed(2)}s.</p>
       <div id="cuts">${f.segments.map(cut).join('')}</div>
       <div class="tools">${btn('add','+ Add cut','btn light')}${out(r.track||'/media/'+p.id+'/words.json','Timed transcript '+icon('external',14))}</div>
-    </section>
+    </section></div>
+    <div class="editPane stack" id="pane-subtitles" role="tabpanel" aria-labelledby="tab-subtitles" hidden>
     <section class="panel"><h3>Subtitles</h3>
       <label>Text already in video<select name="subtitleMode">
       <option value="auto">Auto · protect embedded subtitles</option>
@@ -297,7 +479,8 @@ function editor(p,r){
       <div class="stack" id="corrections">${(f.subtitle_edits||[]).map(replacement).join('')}</div>
       <div class="tools">${btn('correct','+ Timed correction','btn light')}</div>
       <p class="small">Corrections replace words inside the chosen source times for this Reel only. Save changes to render and review.</p>
-    </section>
+    </section></div>
+    <div class="editPane stack" id="pane-picture" role="tabpanel" aria-labelledby="tab-picture" hidden>
     <section class="panel"><h3>Picture & caption</h3>
       <label>Layout<select name="layout">${options(concreteChoices(data.styles?.layouts),f.layout||'standard')}</select></label>
       <p class="small">Automatic framing follows shot changes and keeps wide action or text in view. A crop selected for an individual cut takes priority.</p>
@@ -305,17 +488,12 @@ function editor(p,r){
       <label>Accent color<input type="color" ${attr('accent')}></label></div>
       <label>On-screen credit (optional)<input ${attr('credit')} maxlength="80" placeholder="Leave blank to hide the name and progress bar"></label>
       <label>Instagram caption<textarea name="caption" required rows="6" maxlength="2200">${esc(f.caption)}</textarea></label>
-      <div class="tools"><button class="btn dark" type="submit" id="save" ${r.state!=='failed'?'disabled':''}>${r.state==='failed'?'Retry render':'Save changes'}</button>
-      ${r.state==='review'?'<button class="btn light" type="submit" id="rerender">Re-render with latest mix</button>':''}
-      ${p.kind!=='practice'&&r.state==='review'?btn('approve',canPublish()?'Approve & publish':'Approve & export','btn primary'):''}
-      ${p.kind!=='practice'&&r.state==='review'?`<p class="small">${canPublish()?'Approval queues a public Reel for '+instagramHandle()+'.':'Live posting is disabled. Approval only saves local files.'}</p>`:''}
-      <span id="changes" class="small muted"></span></div>
-    </section></form>`;
+    </section></div></form>`;
 }
 function approved(p,r){
   const url=r.permalink, held=r.state==='approved';
   const connected=canPublish();
-  return `<section class="panel"><h3>${esc(r.plan.title)}</h3><p class="caption">${esc(r.plan.caption)}</p>
+  return `<section class="panel"><h3>Instagram caption</h3><p class="caption">${esc(r.plan.caption)}</p>
     <div class="tools">${btn('copy','Copy caption','btn light')}${url?out(url,'View on Instagram '+icon('external',16),'btn dark'):''}</div>
     ${held?`<h3>On hold · ${instagramHandle()}</h3>
       <p>Saved to <code>Exports/${esc(r.export)}</code>. ${!connected?'Live posting is blocked until Meta is connected. This export will stay on hold.':r.approval?'Confirm this saved export to publish it.':'Return to editing for a fresh approval of this older export.'}</p>
@@ -333,32 +511,45 @@ function review(id){
   const {r,p}=current;
   const waiting=p.activity||['rendering','queued','posting'].includes(r.state);
   const editing=['failed','review'].includes(r.state);
-  main.innerHTML=`${go('library',icon('left')+'All Reels','back')}
-    <div class="split"><aside class="watch">
-    ${r.video?`<video controls playsinline preload="metadata" poster="${r.poster}" src="${r.video}"></video>
+  const title=waiting?(['posting','queued'].includes(r.state)?'Publishing Reel':'Preparing Reel'):r.plan?.title||'Untitled Reel';
+  const feedback=!waiting&&r.video&&['review','approved','published'].includes(r.state);
+  const styleName=feedback&&data.styles?.profiles?.[r.plan?.style_kind||p.style?.kind]?.label;
+  main.innerHTML=`<div class="reviewHead">
+    <div class="row">
+      ${go('library',icon('left')+'All Reels','back')}
+      ${feedback?`<div class="tools feedbackRow">${styleName?`<span class="small muted">${esc(styleName)}</span>`:''}
+        ${btn('reviewStyle','Style feedback','btn light')}</div>`:''}
+    </div>
+    <h1>${esc(title)}</h1>
+    <div class="reviewMeta tools small muted">
+      <span class="badge">${esc(stage(r,p))} · v${esc(r.rev)}</span>
+      <span>${esc(p.title)}</span>
+      ${p.url?out(p.url,'View source '+icon('external',13)):'<span>Local file</span>'}
+      ${p.engine?`<span>${esc(p.engine)}</span>`:''}
+    </div>
+    </div>
+    <div class="split reviewSplit"><aside class="watch" aria-label="Reel preview">
+    ${r.video&&r.state!=='rendering'?`<video controls playsinline preload="metadata" aria-label="Reel preview" poster="${esc(r.poster)}" src="${esc(r.video)}"></video>
      <div class="row"><span class="small">1080 × 1920 · ${dur(r.duration)}</span>
-     <a class="btn light" href="${r.video}?download" download>Download MP4</a></div>`:'<p>Preview available after rendering</p>'}
-    </aside><div class="stack">
-      <div class="row"><h2>${editing?'Review Reel':stage(r,p)}</h2><span class="badge">v${r.rev} · ${esc(p.engine)}</span></div>
-      <div class="small muted">${esc(p.title)} · ${p.url?out(p.url,'View source '+icon('external',13)):'Local file'}</div>
-      <p id="error" class="fail" ${r.error?'':'hidden'}>${esc(r.error)}</p>
-      ${!waiting&&r.video&&['review','approved','published'].includes(r.state)?`<div class="row feedbackRow">
-        ${btn('reviewStyle','Style feedback','btn light')}
-        <span class="small muted">${p.style?esc(data.styles.profiles[r.plan.style_kind||p.style.kind].label):'Analyze this edit and teach Studio'}</span></div>`:''}
-      ${waiting?job(p):editing?(p.kind==='practice'?'<div class="hint">Practice edit · You can adjust and download this Reel. Publishing is disabled.</div>':'')+editor(p,r):approved(p,r)}
+     <a class="btn light" href="${esc(r.video)}?download" download>Download MP4</a></div>`:'<p>Preview available after rendering</p>'}
+    </aside><div class="stack reviewBody">
+      <p id="error" role="alert" class="fail" ${r.error?'':'hidden'}>${esc(r.error)}</p>
+      ${waiting?job(p)||'<p class="hint">Progress will update automatically.</p>':editing?(p.kind==='practice'?'<div class="hint">Practice edit · You can adjust and download this Reel. Publishing is disabled.</div>':'')+editor(p,r):approved(p,r)}
     </div></div>`;
-  if($('#cuts')){
+  if(!waiting&&editing){
+    bindEditSections($('#edit'));
     const trackUrl=r.track||(r.normalized_subtitles?'/api/transcript/'+p.id:'/media/'+p.id+'/words.json');
     fetch(trackUrl).then(res=>{
       if(!res.ok)throw Error('Cannot load the timed transcript. Check the project media.');
       return res.json();
     }).then(w=>{
       if(current?.r===r){words=r.plan.subtitle_words||w;snippets();}
-    }).catch(error);
+    }).catch(e=>{if(current?.r===r)error(e);});
     snippets();
   }
 }
 function markDirty(){
+  if(dirty)return;
   dirty=true; $('#save').disabled=false; $('#changes').textContent='Unsaved changes';
   const b=$('[data-do=approve]');if(b)b.disabled=true;
   if($('#rerender'))$('#rerender').disabled=true;
@@ -367,37 +558,49 @@ function draw(){
   dirty=false;current=null;
   if(modal.open)modal.close();
   const [view,id]=page();
-  $('#sections').innerHTML=['studio','library','styles','approved','published'].map(v=>go(v,label(v),v===(view==='reel'?'library':view==='results'?'published':view)?'active':'')).join('');
+  const section=view==='reel'?'library':view;
+  const names={studio:'Studio',library:'Library',styles:'Styles',approved:'Approved',published:'Published',results:'24h results'};
+  document.title=`${view==='reel'?'Review reel':view==='setup'?'Connections':names[view]||'Studio'} · VOIDCLIPS`;
+  $('#sections').innerHTML=Object.entries(names).map(([k,v])=>
+    `<button type="button" data-go="${k}" ${section===k?'aria-current="page"':''}>${icon(k,17)}${v}</button>`).join('');
+  const active=$('#sections [aria-current]');
+  if(active&&$('#sections').scrollWidth>$('#sections').clientWidth)
+    $('#sections').scrollLeft=active.offsetLeft-10;
   if(view==='studio')studio();
   else if(view==='reel')review(id);
   else if(view==='styles')styleLibrary();
   else if(view==='results')showResults().catch(error);
   else if(view==='setup')setup();
   else if(['library','approved','published'].includes(view)){
-    main.innerHTML=`<div class="row"><h2>${view==='library'?'Reel library':label(view)}</h2><div class="tools">${view==='published'?go('results','24h results','btn light'):''}${go('studio','+ New Reels','btn dark')}</div></div>
-      ${view==='library'?'<div id="jobs"></div>':''}<div id="tiles"></div>`;
-    list();
+    library(view);
   }else location.hash='studio';
 }
+let refreshSequence=0;
 async function refresh(full=false){
+  const request=++refreshSequence;
   clearTimeout(poll);
   try{
     const next=await api('state');
+    if(request!==refreshSequence)return;
     const oldName=instagramName(), wasConnected=canPublish();
     data=next;
     const accountChanged=oldName!==instagramName()||wasConnected!==canPublish();
     const found=current&&find(current.r.id);
     const changed=current&&(!found||found.r.state!==current.r.state||found.r.rev!==current.r.rev||
       found.r.permalink!==current.r.permalink||found.r.error!==current.r.error||
-      found.p.activity||current.p.activity||accountChanged);
-    if(full || (changed||accountChanged&&page()[0]==='setup')&&!dirty&&!modal.open&&!locked)draw();
-    else list();
+      !!found.p.activity!==!!current.p.activity||accountChanged);
+    if((full&&!dirty)||((changed||accountChanged&&page()[0]==='setup')&&!dirty&&!modal.open&&!locked))draw();
+    else if(found?.p?.activity&&!changed){
+      const progress=$('.reviewBody .job');
+      if(progress)progress.outerHTML=job(found.p);
+    }else list();
     const busy=data.projects.some(p=>p.activity||p.state==='working'||p.reels.some(r=>['queued','posting','rendering'].includes(r.state)));
     poll=setTimeout(()=>refresh(),busy?1900:15000);
   }catch(e){
-    if(!data)main.innerHTML='<div class="fail">Waiting for Studio. Keep the launcher window open.</div>';
+    if(request!==refreshSequence)return;
+    if(!data)main.innerHTML='<div class="fail" role="alert">Waiting for Studio. Keep the launcher window open.</div>';
     else notify('Studio disconnected. Trying again…');
-    poll=setTimeout(()=>refresh(full),4500);
+    poll=setTimeout(()=>refresh(!data),4500);
   }
 }
 async function update(op, extra={}){
@@ -414,7 +617,12 @@ async function create(form){
   const b=$('[type=submit]',form);
   const old=b.innerHTML;
   $('#error').hidden=true;
-  const fields={kind:sourceKind,language:$('#language').value,url:$('#url').value,authorized:$('#rights').checked,count:Number($('#count').value),credit:$('#credit').value.trim(),focus:$('#focus').value.trim()};
+  const fields={kind:sourceKind,language:$('#language').value,count:Number($('#count').value),
+    credit:sourceKind==='practice'?'':$('#credit').value.trim(),focus:$('#focus').value.trim()};
+  if(sourceKind==='youtube'){
+    fields.url=$('#url').value.trim();
+    fields.authorized=$('#rights').checked;
+  }
   fields.style_kind=$('#styleKind').value;
   fields.topic=$('#topic').value;
   fields.layout=$('#layout').value;
@@ -423,7 +631,9 @@ async function create(form){
   fields.share_frames=$('#shareFrames').checked;
   try{
     b.disabled=true;
-    if(sourceKind==='local'){
+    form.inert=true;
+    form.setAttribute('aria-busy','true');
+    if(fields.kind==='local'){
       const video=$('#video').files[0], audio=$('#audio').files[0];
       b.textContent='Importing…';
       fields.title=video.name;
@@ -432,12 +642,17 @@ async function create(form){
     }
     b.textContent='Starting…';
     await api('create',fields);
-    form.reset();
-    $('#styleReference').value='';
-    chooseStyle();
+    if(form.isConnected){
+      form.reset();
+      $('#styleReference',form).value='';
+      choose(sourceKind);chooseStyle();
+    }
     await refresh();
     notify('Project added to the queue');
-  }finally{b.disabled=false;b.innerHTML=old;}
+  }finally{
+    form.inert=false;form.removeAttribute('aria-busy');
+    b.disabled=false;b.innerHTML=old;
+  }
 }
 function confirmDialog(held){
   const {p,r}=current, live=canPublish(), name=instagramName();
@@ -452,9 +667,41 @@ function confirmDialog(held){
 }
 async function act(action,button){
   const [op,j]=action.split('/'),i=Number(j);
-  if(['youtube','local','practice'].includes(op)){choose(op);return;}
+  if(['youtube','local','practice'].includes(op)){
+    if(sourceKind!==op)choose(op);
+    return;
+  }
   if(op==='close'){modal.close();return;}
-  if(op==='brief'){$('#brief').hidden=!$('#brief').hidden;$('#frameChoice').hidden=!$('#shareFrames').checked&&$('#brief').hidden;return;}
+  if(op==='privacy'){
+    showDialog('Plan & privacy',`<p>Planning uses your current ChatGPT plan through Codex. Usage limits apply.</p>
+      <p>Studio sends the title, transcript, brief, selected style guidance and scene timings to ChatGPT. You can include up to 24 sample images in the editing brief.</p>
+      <p>Editing keeps the source video, audio and drafts on this device. Generating a reel does not approve or publish it.</p>
+      <div class="tools">${btn('close','Back to Studio','btn primary')}</div>`);
+    return;
+  }
+  if(op==='theme'){
+    const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
+    setTheme(next);
+    try{localStorage.setItem('voidclips-theme',next);}catch{}
+    return;
+  }
+  if(op==='brief'||op==='appearance'){
+    const panel=$('#'+op);
+    panel.hidden=!panel.hidden;
+    button.setAttribute('aria-expanded',String(!panel.hidden));
+    return;
+  }
+  if(op==='layout'){
+    shelf.layout=j;
+    $$('.layoutSwitch button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+    list();return;
+  }
+  if(op==='clearSearch'){
+    shelf.query=$('#reelSearch').value='';
+    shelf.state='all';
+    if($('#reelFilter'))$('#reelFilter').value='all';
+    list();$('#reelSearch').focus();return;
+  }
   if(op==='check'){await health();return;}
   if(['recordResult','clearResult','reloadResults'].includes(op))return resultAction(op,j);
   if(['addStyle','retryStyle','forgetStyle','rememberStyle','reviewStyle'].includes(op))return styleAction(op,j);
@@ -513,7 +760,20 @@ async function act(action,button){
 }
 
 document.addEventListener('input',e=>{
+  if(e.target.closest('#new')){
+    if(['url','video','audio'].includes(e.target.id)){
+      $('#rights').checked=false;
+      $('#shareFrames').checked=false;
+    }
+    describeOptions();
+  }
+  if(e.target.id==='reelSearch'){shelf.query=e.target.value;list();}
   if(e.target.closest('#edit')){markDirty();if(e.target.closest('#cuts,#corrections'))snippets();}
+});
+document.addEventListener('change',e=>{
+  if(e.target.closest('#new'))describeOptions();
+  if(e.target.id==='reelOrder'){shelf.order=e.target.value;list();}
+  if(e.target.id==='reelFilter'){shelf.state=e.target.value;list();}
 });
 document.addEventListener('click',async e=>{
   const b=e.target.closest('button,a.logo');
@@ -521,14 +781,16 @@ document.addEventListener('click',async e=>{
   const to=b.dataset.go|| (b.matches('a.logo')?'studio':null);
   if(to){
     e.preventDefault();
+    if(to===page().join('/')){main.focus();scrollTo(0,0);return;}
     if(dirty&&!confirm('Discard your unsaved edits?'))return;
     dirty=false;
     location.hash=to;
     return;
   }
   if(b.dataset.archive){
-    const r=find(b.dataset.archive).r;
-    showDialog(r.title,`<video controls playsinline src="${r.video}" poster="${r.poster}"></video>${out(r.permalink,'View on Instagram '+icon('external',16),'btn dark')}`);
+    const r=find(b.dataset.archive)?.r;
+    if(!r?.video){notify('This recording is unavailable.');return;}
+    showDialog(r.title,`<video controls playsinline src="${esc(r.video)}" poster="${esc(r.poster)}"></video>${out(r.permalink,'View on Instagram '+icon('external',16),'btn dark')}`);
     return;
   }
   if(b.dataset.do && !locked){
@@ -577,7 +839,8 @@ window.addEventListener('hashchange',()=>{
     history.replaceState(null,'',lastHash||'#studio');return;
   }
   lastHash=location.hash;
-  if(data)draw();
+  if(data){draw();main.focus({preventScroll:true});}
   scrollTo(0,0);
 });
+if(typeof document.documentElement!=='undefined')initShell();
 refresh(true);health();
