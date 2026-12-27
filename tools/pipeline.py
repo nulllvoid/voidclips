@@ -68,7 +68,7 @@ def run_checks(tree):
         raise ValueError("Studio workflow test missing from the candidate.")
     (tree/".tools").mkdir()
     for name in BINARIES:
-        shutil.copyfile(ROOT/".tools"/name, tree/".tools"/name)
+        shutil.copy(ROOT/".tools"/name, tree/".tools"/name)
     run(sys.executable, "-m", "unittest", "discover", "-s", "tests", "-q")
     for script in sorted((tree/"studio/static").glob("*.js")):
         run("node", "--check", str(script.relative_to(tree)))
