@@ -33,6 +33,7 @@ function framingCuts(cuts,shots,edits){
 function framingView(shot,settings,fallback,layout){
   let mode=settings.framing||fallback;
   const auto=mode==='auto';
+  if(mode==='panel'&&layout==='fitness')mode='fit';
   if(auto){
     if(shot.split!=null)mode=shot.split>.52?'stack_reverse':'stack';
     else mode=['fitness','reaction'].includes(layout)?'fit':shot.framing;

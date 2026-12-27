@@ -136,7 +136,14 @@ def normalize(video, audio, dest):
 def _collect(segments, duration, progress):
     result=[]
     for seg in segments:
-        for w in seg.words or ():
+        raw = list(seg.words or ())
+        # Keep uncertain decodes for human review, including rough code-switches.
+        low_confidence = ((getattr(seg,'avg_logprob',0) or 0)<-1 or
+                          (getattr(seg,'compression_ratio',0) or 0)>2.4 or
+                          (getattr(seg,'no_speech_prob',0) or 0)>.6)
+        tokens = [w.word.strip().casefold() for w in raw]
+        repeated = any(tokens[i:i+3]==tokens[i+3:i+6] for i in range(len(tokens)-5))
+        for w in raw:
             if w.word.strip() and w.start < duration:
                 start = max(result[-1]['start'] if result else 0., round(w.start,3))
                 end = min(duration,max(start,round(w.end,3)))
@@ -148,6 +155,9 @@ def _collect(segments, duration, progress):
                         probability = max(0.,min(1.,float(probability)))
                     result.append(dict(text=w.word.strip(),start=float(start),
                                        end=float(end),probability=probability))
+                    if low_confidence or repeated:
+                        result[-1].update(needs_review=True,review_reason=(
+                            'Check repeated words' if repeated else 'Uncertain speech segment'))
         progress(min(.999,seg.end/duration))
     return result
 

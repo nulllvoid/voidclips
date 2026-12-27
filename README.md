@@ -49,9 +49,15 @@ For gameplay or rides with little dialogue, enable **Action highlights** under *
 
 This mode skips ChatGPT planning and automatic transcription. It starts wide with no opening title. Use **Cuts → Find another moment** to search the saved measurements, play each match and optionally replace the current cuts. Preview the source, adjust the cuts, write a caption and add timed subtitle corrections as needed. Normal speech projects keep their existing story checks.
 
+### Choose the stories to render
+
+Use **Shortlist stories first** in the editing brief. Under **Library**, open the project shortlist. Play each cut and compare the opening, payoff and adjacent dialogue. Choose **Edit & frame** then **Trim by words** to change the video boundaries. **Correct** changes only caption text. **Save draft** keeps your edits without encoding. Select the stories you want and choose **Render selected**. Skipped stories can be restored in Library.
+
+**Library → Compare workflows** compares completed renders, skipped drafts and elapsed time to first approval. Export the local CSV to compare matching projects. The elapsed time includes queue and idle time. Shortlist projects without approvals still count toward render and skip totals.
+
 ### Preview shots before rendering
 
-In **Editing brief**, select **Review shots before rendering** to stop after story selection and dialogue checks. Open **Library** and filter by **Ready to frame**. Each proposed reel has its own **Render this reel** button. Leaving the option off keeps automatic batch rendering.
+In **Editing brief**, select **Shortlist stories first** to stop after story selection and dialogue checks. Open **Library** and filter by **Ready to frame**. Each proposed reel has its own **Render this reel** button. Leaving the option off keeps automatic batch rendering.
 
 1. Choose **Preview shots** from the planned reel, or open **Cuts → Preview shots** on an existing editable draft. Studio checks the selected footage locally. Its source player and 9:16 canvas show the crop without titles, captions, background effects or the closing hold.
 2. Select a shot, play or scrub it, and compare both views. Use **Fit** for a wide shot, **Solo** for a centered full-height portrait, or **Stack** for two feeds. **Swap top & bottom** changes their order. Adjust the left panel width with the slider.
@@ -101,7 +107,7 @@ Choose **Style feedback** on a rendered Reel to see its estimated shot length, c
 | Self-improvement | One problem, a specific decision and its consequence | Centered speaker, fixed headline and short highlighted captions |
 | Interview | A question and an answer that keeps the speaker’s meaning | Centered close-up with timed red emphasis |
 
-Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. In **Style & layout** or **Cuts**, choose **Follow active speaker**, **Smart zoom**, or both. On supported Windows PCs, the local face detector combines mouth movement with speech energy. The camera follows confident turns and can ease into a close-up by up to 6.5%. The source and portrait preview share the same crop path. Overlapping voices, obstructed faces and room noise can make speaker estimates uncertain. Manual crops, split panels, highlights and graphics stay outside the automatic camera path. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
+Automatic framing uses a stable crop per shot and keeps uncertain subjects, diagrams and wide action in view. In **Style & layout** or **Cuts**, choose **Follow active speaker**, **Smart zoom on speech**, or both. On supported Windows PCs, the local face detector combines mouth movement with speech energy. The camera follows confident turns and can ease into a close-up by up to 6.5%. The source and portrait preview share the same crop path. Overlapping voices, obstructed faces and room noise can make speaker estimates uncertain. Manual crops, split panels, highlights and graphics stay outside the automatic camera path. Manual per-cut framing takes priority. Fitness layouts preserve the demonstrations present in the original footage.
 
 The draft header shows the running Studio build and renderer version beside the build that produced the video. Re-render to apply new framing and caption logic to an older draft. Each build ID fingerprints the installed source, including unpacked editions.
 

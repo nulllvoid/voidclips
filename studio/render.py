@@ -146,7 +146,7 @@ def _phrases(cuts, words, max_words=6):
                 group.append((old[0], stop, old[2] + token))
                 continue
             if group and (t-group[-1][1] > .4 or t-group[0][0] > 2.0 or
-                          len(group) >= max_words or group[-1][2].endswith((".", "!", "?", ";", ":", "।")) or
+                          len(group) >= max_words or group[-1][2].endswith((".", "!", "?", ";", ":", "।", "॥")) or
                           cap_font.getlength(" ".join(x[2] for x in group) + " " + token) > 1380):
                 # Don't split a number from its unit or strand a short function word.
                 tail = group[-1][2].lower()
@@ -481,6 +481,7 @@ class Compositor:
         self.reveal = plan.get("_reveal",False)
         self.cinema = self.reveal and plan.get("style_kind")=="highlights"
         self.shown = {}
+        self.follow_speaker = plan.get("follow_speaker", False)
         self.layouts = set()
         self.cuts, self.schedule = cuts, plan.get("_shots", ())
         self.default = plan.get("framing", "auto")
@@ -628,14 +629,14 @@ class Compositor:
         n = round(t*FPS)
         cut = self.cuts[max(0,bisect_right(self.cut_starts, t)-1)]
         mode = cut.framing or self.default
-        if mode == "panel" and self.layout != "fitness":
-            return "Grid"
+        if mode == "panel":
+            return "Fit" if self.layout == "fitness" else "Grid"
         if mode == "auto":
             if self.layout in ("fitness", "reaction"):
                 return "Fit"
-            shot = visuals.shot_at(self.schedule,cut.start+(n-cut.first)/FPS)
+            shot = visuals.auto_shot(self.schedule,cut.start+(n-cut.first)/FPS)
             if shot and shot.get("camera"):
-                return "Follow"
+                return "Follow" if self.follow_speaker else "Zoom"
             if self.art:
                 return "Fit" if shot and shot["focus"] is None else "Crop"
         if self.art:

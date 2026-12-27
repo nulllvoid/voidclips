@@ -34,6 +34,14 @@ class StoryDecisions(unittest.TestCase):
         self.assertEqual(story["opening"]["text"],"Before.")
         self.assertEqual(story["payoff"]["text"],"After.")
 
+    def test_hindi_sentences_and_negatives_survive_word_trimming(self):
+        words=transcript("कल। आज।")
+        s=editor.story_preview(words,[cut(0,2)])
+        self.assertEqual((s['opening']['text'],s['payoff']['text']),("कल।","आज।"))
+        for text in ("नहीं यह सही है।","Nahi ye sahi hai."):
+            with self.assertRaisesRegex(ValueError,'qualification'):
+                editor.check_story_edit(transcript(text),[cut(1,4)],[],[])
+
     def test_follow_up_and_negation_are_preserved(self):
         cases=[
             ("A surprising result. That's not true.",[cut(0,3)],"correction"),
@@ -89,6 +97,20 @@ class Shortlist(Workspace):
         self.assertEqual(draft['story']['payoff']['text'],'We went home.')
         self.assertEqual(draft['plan']['hook'],'Where did we go?')
         self.assertEqual(db.read(db.JOBS/self.pid/'words.json'),self.words)
+        self.enqueue.assert_not_called()
+
+    def test_language_switch_and_trim_use_preview_word_times(self):
+        folder=db.JOBS/self.pid
+        original=[dict(start=1,end=1.5,text="कल।"),dict(start=1.5,end=3,text="आज।")]
+        db.write(folder/'original.json',original)
+        # 1.5s is a valid boundary only in the original language.
+        self.act('save_story',plan=dict(self.plan,caption_language='hi',
+                                        follow_speaker=True,smart_zoom=True,segments=[cut(1.5,3)]))
+        draft=self.draft()
+        self.assertEqual(draft['story']['opening']['text'],'आज।')
+        self.assertTrue(draft['plan']['follow_speaker'] and draft['plan']['smart_zoom'])
+        self.assertEqual(db.read(folder/draft['track'].split('/')[-1])[1]['text'],'आज।')
+        self.assertEqual(db.read(folder/'words.json'),self.words)
         self.enqueue.assert_not_called()
 
     def test_skip_and_restore_are_revision_checked_without_render_or_approval(self):

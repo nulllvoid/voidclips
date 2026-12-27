@@ -45,7 +45,7 @@ def _numbers(text):
 
 
 def _detokenize(parts):
-    s = re.sub(r" +(?=[,!?;:%.]|-\w|['’](?:s|t|re|ve|ll)\b)", "", " ".join(parts))
+    s = re.sub(r" +(?=[,!?;:%.।॥]|-\w|['’](?:s|t|re|ve|ll)\b)", "", " ".join(parts))
     # Some captioners output both "been..." and "...trying" at a pause.
     # Preserve the gap without turning adjacent words into a single token.
     s = re.sub(r"(?:\.{3,}|…+)(?=\w)", "... ", s)
@@ -76,7 +76,7 @@ def _lines(words):
     for i,(_,b,t) in enumerate(timed):
         gap = timed[i+1][0]-b if i+1 < len(timed) else math.inf
         pause = gap > 1.3 or (gap > .64 and i-first >= 12 and timed[i+1][2][:1].isupper())
-        terminal = re.search(r"[.!?…][“”'\")]*$",t) and not re.search(r"^(?:Dr|Mrs?|Prof|Vs|Ms|e\.g|i\.e|St|[A-Z])\.$",t)
+        terminal = re.search(r"[.!?…।॥][“”'\")]*$",t) and not re.search(r"^(?:Dr|Mrs?|Prof|Vs|Ms|e\.g|i\.e|St|[A-Z])\.$",t)
         # Carve captions with no punctuation at actual word gaps.
         if i+1<len(timed) and not (pause or terminal or b-timed[first][0] >= 17 and gap>=0):
             continue
@@ -116,7 +116,7 @@ def _continuation(lines, i):
     # those artificial rows to stay together for the entire recording.
     return bool(after.text[:1].islower() and (
         re.search(r"(?:\.{2,}|…)$", before.text) or
-        (before.end-before.start < 17 and not re.search(r"[.?!]$", before.text))))
+        (before.end-before.start < 17 and not re.search(r"[.?!।॥]$", before.text))))
 
 
 def _segments(lines, ids):
@@ -156,7 +156,7 @@ def story_preview(words, cuts):
             return None
         part = rows[-16:] if tail else rows[:16]
         # Keep each quote to a sentence when punctuation is available.
-        terms = [i+1 for i,w in enumerate(part) if re.search(r"[.!?]\s*$", w["text"])]
+        terms = [i+1 for i,w in enumerate(part) if re.search(r"[.!?।॥]\s*$", w["text"])]
         if tail:
             part = part[max((i for i in terms if i<len(part)), default=0):]
         elif terms:
@@ -176,6 +176,7 @@ def story_preview(words, cuts):
 
 def check_story_edit(words, cuts, previous, reserved, *, chronological=False, action_mode=False):
     """Protect edited speech without treating contiguous camera trims as new lines."""
+    from .languages import has_negative
     ranges = _story_ranges(cuts)
     if ranges == _story_ranges(previous):
         return
@@ -207,7 +208,7 @@ def check_story_edit(words, cuts, previous, reserved, *, chronological=False, ac
         for j in {first, last}:
             missing = [w["text"] for w in words if lines[j].start <= (w["start"]+w["end"])/2 < lines[j].end
                        and not a <= (w["start"]+w["end"])/2 < b]
-            if missing and (_CHALLENGE.search(lines[j].text) or
+            if missing and (any(map(has_negative,missing)) or _CHALLENGE.search(lines[j].text) or
                             re.search(r"\b(?:no|not|never|unless|except|but|however|without)\b|n['’]t\b",
                                       " ".join(missing), re.I)):
                 raise ValueError("Keep the complete qualification or correction.")
@@ -217,7 +218,7 @@ def check_story_edit(words, cuts, previous, reserved, *, chronological=False, ac
         if i == len(ranges)-1:
             ending = inside[-1]["text"].strip()
             if (_TRAIL.search(ending) or
-                    (re.search(r"[.!?][\"'”’)]*$",lines[last].text) and
+                    (re.search(r"[.!?।॥][\"'”’)]*$",lines[last].text) and
                      any(b <= (w["start"]+w["end"])/2 < lines[last].end for w in words))):
                 raise ValueError("Choose a complete ending after the question or unfinished phrase.")
 

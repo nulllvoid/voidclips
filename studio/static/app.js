@@ -359,7 +359,7 @@ function cues(track,cuts){
       if(seen.has(w))continue;
       seen.add(w);
       if(!row||w.start-row.start>2.2||w.start-row.end>.45||row.tokens.length>=9||
-        row.edited||w.edited||w.phrase_start||/[.?!।]$/.test(row.tokens.at(-1))){
+        row.edited||w.edited||w.phrase_start||/[.?!।॥]$/.test(row.tokens.at(-1))){
         row={start:w.start,end:w.end,tokens:[],edited:w.edited,issues:new Set()};
         rows.push(row);
       }
@@ -370,7 +370,7 @@ function cues(track,cuts){
       if(w.review_reason)row.issues.add(w.review_reason);
       if(w.language_change)row.issues.add('Check language switch');
       if(!w.edited&&/[0-9०-९]/.test(w.text))row.issues.add('Check number');
-      if(!w.edited&&/^(?:not|never|no|without|nahi|nahin|नहीं|नही|बिना|मत)[.,!?।]?$/i.test(w.text))row.issues.add('Check negative');
+      if(!w.edited&&/^(?:not|never|no|without|nahi|nahin|नहीं|नही|बिना|मत)[.,!?।॥]?$/i.test(w.text))row.issues.add('Check negative');
       if(!w.edited&&(w.estimated_time||w.end-w.start>1.15||w.end-w.start<.025))row.issues.add('Check timing');
     }
     const line=within.map(w=>w.text).join(' ').toLowerCase().replace(/[.,!?]/g,'');
@@ -848,6 +848,7 @@ async function act(action,button){
     const {matches}=await api('moments',{id:p.id,rid:r.id,rev:r.rev,focus:$('#momentFocus').value});
     if(current!==target)return;
     $('.watch video')?.pause();
+    if(!matches.length)throw Error('No other distinct moments were found. Adjust the cut times manually.');
     showDialog('Source moments',matches.map((m,k)=>{
       const {start,end}=m.segments[0];
       return `<section><h3>${esc(m.title)}</h3><p class="small">${esc(m.reason)}</p>

@@ -17,7 +17,7 @@ function metricCell(n,views){
 function resultDetails(row){
   const info=row.render_info;
   if(!info)return '';
-  const language=({en:'English',roman:'Roman Hinglish',hi:'Devanagari'})[info.language];
+  const language=({en:'English',roman:'Roman Hinglish',hi:'Devanagari',none:'No generated captions',manual:'Manual captions'})[info.language];
   const opening=info.opening==='none'?'No title':info.hook;
   return `<small>v${esc(row.revision)} · ${esc(language||'Unknown language')} · ${esc(info.framing?.join(' + ')||'Framing unknown')}</small>
     <small>${esc(opening)}</small>`;
@@ -68,9 +68,9 @@ async function showResults(){
     </div>
     <div class="fields">
     <label>Caption language<select id="resultLanguage"><option value="">All languages</option>
-      <option value="en">English</option><option value="roman">Roman Hinglish</option><option value="hi">Devanagari</option></select></label>
+      <option value="en">English</option><option value="roman">Roman Hinglish</option><option value="hi">Devanagari</option><option value="none">No generated captions</option><option value="manual">Manual captions</option></select></label>
     <label>Contains view<select id="resultView"><option value="">All views</option>
-      ${['Stack','Fit','Solo','Crop','Grid','Follow'].map(v=>`<option>${v}</option>`).join('')}</select></label>
+      ${['Stack','Fit','Solo','Crop','Grid','Follow','Zoom'].map(v=>`<option>${v}</option>`).join('')}</select></label>
     </div>
     <div id="error" class="fail" hidden></div>
     <div id="resultList" class="stack">Loading local results…</div>

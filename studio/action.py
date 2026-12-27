@@ -67,7 +67,7 @@ SIGNALS = {
 }
 
 
-def rank(rows, focus, duration, count):
+def rank(rows, focus, duration, count, reserved=()):
     """Rank non-overlapping continuous windows with lead-in and aftermath."""
     requested = {k for k,(_,pattern) in SIGNALS.items()
                  if re.search(r"\b(?:"+pattern+r")\w*\b",focus,re.I)}
@@ -79,6 +79,8 @@ def rank(rows, focus, duration, count):
     for row in sorted(rows,key=score,reverse=True):
         start = round(max(0.,min(duration-length,row["time"]-.45*length)),3)
         end = round(min(duration,start+length),3)
+        if any(start < c["end"] and c["start"] < end for c in reserved):
+            continue
         if any(start<b and a<end for a,b,_ in chosen):
             continue
         chosen.append((start,end,row))
@@ -96,12 +98,15 @@ def find(data):
             and r["state"] in ("planned","review","failed")):
         raise ValueError("Open an editable action draft to find highlights.")
     scan = db.read(db.JOBS / p["id"] / "shots.json")
-    return dict(matches=plans(scan,str(data.get("focus",""))[:350],6))
+    reserved=[c for other in p["reels"] if other!=r for c in other["plan"]["segments"]]
+    matches=plans(scan,str(data.get("focus",""))[:350],6,reserved,allow_empty=True)
+    current=[(c["start"],c["end"]) for c in r["plan"]["segments"]]
+    return dict(matches=[m for m in matches if [(c["start"],c["end"]) for c in m["segments"]]!=current])
 
 
-def plans(scan, focus, count):
+def plans(scan, focus, count, reserved=(), *, allow_empty=False):
     result = []
-    for start,end,row in rank(scan["events"],focus,scan["duration"],count):
+    for start,end,row in rank(scan["events"],focus,scan["duration"],count,reserved):
         cues = sorted(SIGNALS,key=lambda k:-row[k])
         label = SIGNALS[cues[0]][0]
         time = row["time"]
@@ -110,6 +115,6 @@ def plans(scan, focus, count):
         result.append(dict(title=title,hook=label,opening="none",takeaway="",caption=title,
                            reason=f"{reason} near {time:.2f}s. Check the lead-in and result.",
                            event=time,action_mode=True,segments=[dict(start=start,end=end)]))
-    if not result:
+    if not result and not allow_empty:
         raise ValueError("No clear changes in picture or sound. Try a speech-led project.")
     return result

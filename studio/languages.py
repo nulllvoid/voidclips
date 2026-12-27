@@ -34,7 +34,7 @@ _NEGATIVE = set("no not never none without cannot neither nor nahi nahin na nahi
 _NUMBER = set(("zero one two three four five six seven eight nine ten hundred thousand million billion lakh crore "
                "ek do teen chaar paanch chhe saat aath nau das sau hazaar "
                "शून्य एक दो तीन चार पाँच पांच छह सात आठ नौ दस सौ हज़ार हजार लाख करोड़").split())
-_EDGE = re.compile(r'''^([^\w\u0900-\u0963]*)(.*?)([.,!?;:'"’”)\]।]*)$''')
+_EDGE = re.compile(r'''^([^\w\u0900-\u0963]*)(.*?)([.,!?;:'"’”)\]।॥]*)$''')
 
 
 def _latin(match):
@@ -77,6 +77,10 @@ def _key(text):
 def _protected(key):
     if key in _NEGATIVE or key.replace('’',"'").endswith("n't"):return 'Check negative'
     if key in _NUMBER or any(c.isdecimal() for c in key):return 'Check number'
+
+
+def has_negative(text):
+    return any(_protected(_key(token)) == 'Check negative' for token in text.split())
 
 
 def glossary(text):

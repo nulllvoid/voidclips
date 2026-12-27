@@ -176,6 +176,7 @@ function storySlice(cuts,index,range,action,duration){
 }
 
 function trimStory(){
+  if(current.loadingCaptions)throw Error('Wait for the language preview to finish before trimming.');
   if(!words.length)throw Error('Wait for the timed transcript to load.');
   const {p}=current, cuts=segments();
   $('.watch video')?.pause();

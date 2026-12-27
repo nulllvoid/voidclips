@@ -37,10 +37,12 @@ class ActionTests(unittest.TestCase):
         r=p['reels'][0]
         self.assertEqual(r['state'],'review',r.get('error'))
         self.assertEqual(r['checks']['words'],0)
+        self.assertEqual(r['render_info']['language'],'none')
+        self.assertEqual(r['render_info']['framing'],['Fit'])
         self.assertEqual(r['plan']['framing'],'fit')
         self.assertGreater(r['checks']['mix_match'],.82)
         request=dict(id=pid,rid=r['id'],rev=1,focus='reveal')
-        self.assertTrue(action.find(request)['matches'])
+        self.assertEqual(action.find(request)['matches'],[])
         with self.assertRaises(ValueError):
             action.find(dict(request,rev=0))
         self.assertEqual(db.load(pid),p)

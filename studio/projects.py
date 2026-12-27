@@ -531,10 +531,12 @@ def encode(p,r,words,progress):
         progress(1.)
     r.update(state='review',duration=d,video=url+'.mp4',poster=url+'.jpg',digest=digest(video),
              normalized_subtitles=True,error='',build=BUILD,renderer=RENDERER,
-             render_info=dict(opening=plan.get('opening','classic'),
+             render_info=dict(revision=r['rev'],opening=plan.get('opening','classic'),
                               hook=plan.get('hook') or plan.get('title',''),
                               framing=result.get('layouts',[]) if isinstance(result,dict) else [],
-                              language=plan.get('caption_language','en')))
+                              language=('none' if isinstance(result,dict) and result.get('shown')==0
+                                        else 'manual' if p.get('action_mode')
+                                        else plan.get('caption_language','en'))))
     stats=r.setdefault('workflow',{})
     stats['renders']=stats.get('renders',0)+1
     r.pop('story',None)
@@ -575,13 +577,28 @@ def _queue_selection(p,selected):
         raise ValueError('Could not start the render. Your shortlist is unchanged.')
 
 
-def _check_story(p,r,plan):
+def _story_track(p,r,plan):
+    # Reuse the exact preview track, including its clock. Never backfill a source
+    # transcription here because save and edit run under the project lock.
+    folder=JOBS/p['id']
+    name=Path(r.get('track') or '').name
+    if not re.fullmatch(r['id']+r'-\d+\.words\.json',name):
+        name='words.json'
+    raw=folder/name.replace('.words.json','.english.json')
+    english=read(raw if raw.exists() else folder/name)
+    if (plan.get('caption_language','en')!='en' and p.get('language')!='en'
+            and not (folder/'original.json').exists()):
+        raise ValueError('Preview the selected caption language first.')
+    return english, _display_words(p,english,plan)
+
+
+def _check_story(p,r,plan,displayed=None):
     from . import editor
     folder=JOBS/p['id']
     track=r.get('track','').rsplit('/',1)[-1]
     if not re.fullmatch(r['id']+r'-\d+\.words\.json',track):
         track='words.json'
-    words=[] if p.get('action_mode') else read(folder/track)
+    words=[] if p.get('action_mode') else (displayed if displayed is not None else read(folder/track))
     reserved=[s for item in p['reels'] if item!=r for s in item['plan']['segments']]
     editor.check_story_edit(words,plan['segments'],r['plan']['segments'],reserved,
                             chronological=r['plan'].get('style_kind')=='meme',action_mode=p.get('action_mode'))
@@ -825,26 +842,18 @@ def action(d):
             r.update(state=r['workflow'].pop('skipped_from'),rev=r['rev']+1)
         elif op=='save_story' and state=='planned' and p.get('preview_first'):
             plan,previous=_edit_data(d,p,r)
-            r['story']=_check_story(p,r,plan)
+            alternate=any(plan.get(k,previous[k])!=previous[k] for k in ('caption_language','glossary'))
+            english,displayed=_story_track(p,r,{**previous,**plan}) if alternate else (None,None)
+            r['story']=_check_story(p,r,plan,displayed)
             r['plan'].update(plan)
             r['rev']+=1
-            if any(plan.get(k,previous[k])!=previous[k] for k in ('caption_language','glossary')):
-                # The preview handles the expensive optional speech pass outside LOCK.
-                folder=JOBS/pid
-                name=Path(r.get('track','')).name
-                if not re.fullmatch(r['id']+r'-\d+\.words\.json',name):
-                    raise ValueError('Reopen the draft to refresh its timed track.')
-                if (r['plan'].get('caption_language')!='en' and p.get('language')!='en'
-                        and not (folder/'original.json').exists()):
-                    raise ValueError('Preview the selected caption language first.')
-                original=folder/name.replace('.words.json','.english.json')
-                displayed=_display_track(p,r,read(original if original.exists() else folder/name))
-                from . import editor
-                r['story']=editor.story_preview(displayed,plan['segments'])
+            if alternate:_display_track(p,r,english)
         elif op=='edit' and state in ('planned','review','failed','approved'):
             plan,previous=_edit_data(d,p,r)
             if p.get('preview_first') and r['plan']['segments']!=plan['segments']:
-                _check_story(p,r,plan)
+                alternate=any(plan.get(k,previous[k])!=previous[k] for k in ('caption_language','glossary'))
+                displayed=_story_track(p,r,{**previous,**plan})[1] if alternate else None
+                _check_story(p,r,plan,displayed)
             rerender=state in ('failed','planned') or d.get('rerender') is True or any(
                 previous.get(k)!=v for k,v in plan.items() if k not in ['caption','title'])
             r['plan'].update(plan)
