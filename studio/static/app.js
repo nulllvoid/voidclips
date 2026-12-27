@@ -586,7 +586,7 @@ async function refresh(full=false){
     data=next;
     const accountChanged=oldName!==instagramName()||wasConnected!==canPublish();
     const found=current&&find(current.r.id);
-    const changed=current&&(!found||found.r.state!==current.r.state||found.r.rev!==current.r.rev||
+    const changed=current&&(current.awaitingState||!found||found.r.state!==current.r.state||found.r.rev!==current.r.rev||
       found.r.permalink!==current.r.permalink||found.r.error!==current.r.error||
       !!found.p.activity!==!!current.p.activity||accountChanged);
     if((full&&!dirty)||((changed||accountChanged&&page()[0]==='setup')&&!dirty&&!modal.open&&!locked))draw();
@@ -604,8 +604,15 @@ async function refresh(full=false){
   }
 }
 async function update(op, extra={}){
-  const {r,p}=current;
+  const review=current, {r,p}=review;
   await api('action',{id:p.id,rid:r.id,op,rev:r.rev,...extra});
+  if(current!==review){await refresh();return;}
+  if(op==='approve'||op==='publish'){
+    // The action succeeded. A failed state read should retry only the read.
+    if(modal.open)modal.close();
+    review.awaitingState=true;
+    main.innerHTML='<div class="skeleton" role="status">Request accepted. Updating reel status…</div>';
+  }
   dirty=false;await refresh(true);
   if(op==='edit'||op==='approve')scrollTo(0,0);
 }

@@ -41,6 +41,34 @@ const field=(id,value='')=>nodes['#'+id]=record({id,value});
 const click=button=>doc.fire('click',{
   target:{closest:selector=>selector.includes('button')?button:null},preventDefault(){}
 });
+const realUpdate=run('update');
+// An accepted action must never leave a reusable dialog during a connection loss.
+async function recoveryChecks(){
+  for(const op of ['approve','publish']){
+    const requests=[];
+    let failedRead=false;
+    ctx.actionFixture=async path=>{
+      requests.push(path);
+      if(path==='action')return {};
+      if(!failedRead){failedRead=true;throw Error('State temporarily unavailable');}
+      return {instagram:{configured:false},projects:[{id:'p',reels:[{id:'test',rev:1}]}],archive:[]};
+    };
+    ctx.redrawn=false;
+    run(`api=actionFixture;draw=()=>{redrawn=true;};
+      current={p:{id:'p'},r:{id:'test',rev:1}};dirty=false;
+      modal.showModal();`);
+    await realUpdate(op);
+    assert.equal(modal.open,false,'The accepted confirmation closes even when state is unavailable.');
+    assert.match(nodes['#main'].innerHTML,/role="status"/);
+    await run('refresh()');
+    assert.ok(ctx.redrawn,'The next successful poll recovers the review.');
+    assert.deepEqual(requests,['action','state','state']);
+  }
+  run("api=async()=>{throw Error('Action rejected');};modal.showModal()");
+  await assert.rejects(realUpdate('approve'),/Action rejected/);
+  assert.equal(modal.open,true,'A rejected action keeps its error dialog.');
+}
+
 async function editorChecks(){
   const keys=['overview','cuts','subtitles','picture'];
   const tabs=keys.map(key=>record({id:'tab-'+key,getAttribute:()=> 'pane-'+key}));
@@ -358,5 +386,6 @@ const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:St
   }});
   await editorChecks();
   await creatorChecks();
+  await recoveryChecks();
   console.log('Offline Studio UI checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
