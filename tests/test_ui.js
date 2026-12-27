@@ -3,15 +3,32 @@
 const {readFileSync}=require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const handlers={}, submitted=[];
+const submitted=[];
+// The three scripts delegate events on the same document. Keep every listener.
+function events(){
+  const handlers={};
+  return {
+    addEventListener(name,fn){(handlers[name]??=[]).push(fn);},
+    async fire(name,event){await Promise.all((handlers[name]||[]).map(fn=>fn(event)));}
+  };
+}
+function record(fields={}){
+  return {
+    ...events(),dataset:{},closest(){return null;},matches(){return false;},
+    focus(){this.focused=true;},setAttribute(k,v){this[k]=String(v);},...fields
+  };
+}
 const modal={addEventListener(){},showModal(){this.open=true;},close(){this.open=false;}};
+const nodes={'#main':record(),'#modal':modal,'#theme':record(),'#settings':record(),'.skip':record()};
+const groups={};
+const win={...events(),innerWidth:390};
 const doc={
-  querySelector(s){return s==='#modal'?modal:{};},
-  querySelectorAll(){return [];},
-  addEventListener(name,fn){handlers[name]=fn;}
+  ...events(),documentElement:record(),
+  querySelector(s){return nodes[s]??null;},
+  querySelectorAll(s){return groups[s]??[];}
 };
 const ctx=vm.createContext({
-  document:doc,window:{addEventListener(){}},location:{hash:'#library'},
+  document:doc,window:win,location:{hash:'#library'},scrollTo(){},
   submitted,FormData:class{constructor(f){return Object.entries(f.fields||{});}},
   setTimeout(){},clearTimeout(){},assert
 });
@@ -20,7 +37,234 @@ vm.runInContext(readFileSync('studio/static/styles.js','utf8'),ctx);
 vm.runInContext(readFileSync('studio/static/results.js','utf8'),ctx);
 vm.runInContext(code,ctx);
 const run=s=>vm.runInContext(s,ctx);
-const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:String(live),target:modal.innerHTML.match(/data-target="([^"]*)"/)?.[1]},fields},preventDefault(){}});
+const field=(id,value='')=>nodes['#'+id]=record({id,value});
+const click=button=>doc.fire('click',{
+  target:{closest:selector=>selector.includes('button')?button:null},preventDefault(){}
+});
+const realUpdate=run('update');
+// An accepted action must never leave a reusable dialog during a connection loss.
+async function recoveryChecks(){
+  for(const op of ['approve','publish']){
+    const requests=[];
+    let failedRead=false;
+    ctx.actionFixture=async path=>{
+      requests.push(path);
+      if(path==='action')return {};
+      if(!failedRead){failedRead=true;throw Error('State temporarily unavailable');}
+      return {instagram:{configured:false},projects:[{id:'p',reels:[{id:'test',rev:1}]}],archive:[]};
+    };
+    ctx.redrawn=false;
+    run(`api=actionFixture;draw=()=>{redrawn=true;};
+      current={p:{id:'p'},r:{id:'test',rev:1}};dirty=false;
+      modal.showModal();`);
+    await realUpdate(op);
+    assert.equal(modal.open,false,'The accepted confirmation closes even when state is unavailable.');
+    assert.match(nodes['#main'].innerHTML,/role="status"/);
+    await run('refresh()');
+    assert.ok(ctx.redrawn,'The next successful poll recovers the review.');
+    assert.deepEqual(requests,['action','state','state']);
+  }
+  run("api=async()=>{throw Error('Action rejected');};modal.showModal()");
+  await assert.rejects(realUpdate('approve'),/Action rejected/);
+  assert.equal(modal.open,true,'A rejected action keeps its error dialog.');
+}
+
+async function editorChecks(){
+  const keys=['overview','cuts','subtitles','picture'];
+  const tabs=keys.map(key=>record({id:'tab-'+key,getAttribute:()=> 'pane-'+key}));
+  const panes=keys.map((key,i)=>record({hidden:i!==0,getAttribute:()=> 'tab-'+key}));
+  const invalid=record({closest:()=>panes[3],scrollIntoView(){this.revealed=true;}});
+  const form=record({
+    querySelectorAll:()=>tabs,
+    querySelector(s){
+      if(s===':invalid')return invalid;
+      if(s.startsWith('#tab-'))return tabs[keys.indexOf(s.slice(5))];
+      return panes[keys.indexOf(s.slice(6))];
+    },
+    getBoundingClientRect:()=>({top:10})
+  });
+  run('bindEditSections')(form);
+  await tabs[0].fire('keydown',{key:'ArrowRight',preventDefault(){}});
+  assert.equal(tabs[1].focused,true);
+  assert.deepEqual(panes.map(p=>p.hidden),[true,false,true,true]);
+  await tabs[1].fire('keydown',{key:'Home',preventDefault(){}});
+  assert.equal(tabs[0]['aria-selected'],'true');
+  await form.fire('invalid',{target:invalid});
+  assert.ok(invalid.revealed);
+  assert.deepEqual(panes.map(p=>p.hidden),[true,true,true,false]);
+  assert.equal(tabs[3].tabIndex,0);
+  assert.equal(tabs[0].tabIndex,-1);
+}
+
+async function creatorChecks(){
+  const submit=record({innerHTML:'Generate Reels'});
+  const form=field('new');
+  Object.assign(form,{isConnected:true,querySelector:()=>submit,removeAttribute(name){delete this[name];},
+    reset(){throw Error('A detached form must not reset a newer one');}});
+  const url=field('url','https://youtu.be/abcdefghijk');
+  url.closest=s=>s==='#new'?form:null;
+  const rights=field('rights'),frames=field('shareFrames'),policy=field('imagePolicy');
+  const video=field('video'),audio=field('audio');
+  field('focus');field('language','auto');field('count','3');field('error');
+  field('credit').parentElement={};
+  field('styleReference');field('styleKind','auto');field('topic','auto');
+  field('layout','auto');field('usePreferences').checked=true;
+  const sourceFields=groups['[data-source]']=[['youtube',[url,rights]],['local',[video,audio]],['practice',[]]]
+    .map(([source,inputs])=>record({dataset:{source},querySelectorAll:()=>inputs}));
+  for(const name of ['brief','appearance']){
+    field(name).hidden=true;
+    const b=nodes['[data-do='+name+']']=record({classList:{toggle(){}},dataset:{do:name}});
+    await click(b);
+    assert.equal(b['aria-expanded'],'true');
+    assert.equal(nodes['#'+name].hidden,false);
+    await click(b);
+    assert.equal(nodes['#'+name].hidden,true);
+  }
+  run("choose('youtube')");
+  assert.deepEqual(sourceFields.map(el=>el.hidden),[false,true,true]);
+  assert.ok(!url.disabled&&video.disabled);
+  rights.checked=frames.checked=true;
+  run('describeOptions()');
+  assert.match(policy.textContent,/24/);
+  await doc.fire('input',{target:url});
+  assert.ok(!frames.checked&&!rights.checked);
+  assert.doesNotMatch(policy.textContent,/24/);
+  frames.checked=true;
+  run("choose('local')");
+  assert.ok(url.disabled&&rights.disabled&&!video.disabled&&!audio.disabled&&!frames.checked);
+  const exampleRights=record({checked:true});
+  field('exampleRights').querySelector=()=>exampleRights;
+  await doc.fire('change',{target:record({id:'exampleFile',files:[{}]})});
+  assert.equal(exampleRights.checked,false);
+  video.files=[{name:'fixture.mp4'}];audio.files=[];
+  const requests=[];
+  const original=run('({api,refresh})');
+  ctx.fakeImport=async(path,body)=>{
+    requests.push([path,body]);
+    if(path==='file'){form.isConnected=false;return {file:'file-key'};}
+    return {};
+  };
+  ctx.restore=original;
+  run('api=fakeImport;refresh=async()=>{};');
+  try{
+    await run('create')(form);
+    assert.deepEqual(requests.map(([k])=>k),['file','create']);
+    assert.equal(requests[1][1].kind,'local');
+    assert.equal(requests[1][1].video,'file-key');
+    assert.ok(!('url' in requests[1][1])&&!('authorized' in requests[1][1]));
+    assert.equal(form.inert,false);
+    assert.equal(submit.disabled,false);
+  }finally{run('api=restore.api;refresh=restore.refresh;');}
+}
+
+async function changeChecks(){
+  const summary=field('styleSummary');
+  field('styleReference');field('styleKind','auto');field('topic','auto');
+  field('usePreferences').checked=true;
+  const layout=field('layout','reaction');
+  await doc.fire('change',{target:layout});
+  assert.ok(summary.textContent.includes(run('data.styles.layouts.reaction')));
+  const previous=summary.textContent;
+  const results=field('resultList'), topic=field('topicFilter','relatable'), selection=field('layoutFilter');
+  await doc.fire('change',{target:topic});
+  assert.match(results.innerHTML,/data-do="recordResult\/m"/);
+  assert.doesNotMatch(results.innerHTML,/data-do="recordResult\/n"/);
+  selection.value='speaker';
+  await doc.fire('change',{target:selection});
+  assert.doesNotMatch(results.innerHTML,/data-do="recordResult\//);
+  assert.equal(summary.textContent,previous);
+}
+async function libraryChecks(){
+  const initial=submitted.length;
+  run(`data.projects=[{kind:'local',credit:'<Channel>',title:'Origin',reels:[
+    {id:'cut',state:'review',duration:20,video:'/v',poster:'/x?a=1&b=2',plan:{title:'<Edit>',hook:'One more rep?'}},
+    {id:'ok',state:'approved',duration:7},{id:'queue',state:'queued'},{id:'fail',state:'failed'}]},
+    {kind:'practice',title:'Lesson',reels:[{id:'try',state:'review',duration:13}]}];
+    data.archive=[{id:'old',state:'published',title:'<Past>',duration:8,video:'/old',poster:'/poster',permalink:'/post'}]`);
+  const ids=run("(view,settings={})=>visibleReels(all(),view,{...shelf,...settings}).map(({r})=>r.id).join(',')");
+  assert.equal(ids('library',{state:'review'}),'cut');
+  assert.equal(ids('library',{state:'practice'}),'try');
+  assert.equal(ids('library',{state:'busy'}),'queue');
+  assert.equal(ids('library',{state:'attention'}),'fail');
+  const status=run('reelStatus');
+  assert.equal(status({state:'uncertain'}),'attention');
+  for(const state of ['posting','rendering'])assert.equal(status({state}),'busy');
+  assert.equal(ids('approved'),'ok,queue');
+  assert.equal(ids('published'),'old');
+  assert.equal(ids('library',{query:'  MORE REP '}),'cut');
+  assert.equal(ids('library',{query:'channel',state:'approved'}),'ok');
+  assert.equal(ids('library',{query:'lesson'}),'try');
+  assert.equal(ids('library',{query:'past'}),'old');
+  assert.equal(ids('library',{order:'shortest'}),'ok,old,try,cut,queue,fail');
+  assert.equal(ids('library',{order:'longest'}),'cut,try,old,ok,queue,fail');
+  assert.equal(ids('library',{order:'oldest'}),'old,try,fail,queue,ok,cut');
+  assert.equal(ids('library'),'cut,ok,queue,fail,try,old','Sorting must leave the source order intact.');
+  const tile=run("card(find('cut'))");
+  assert.match(tile,/data-go="reel\/cut"/);
+  assert.match(tile,/aria-label="[^"]*&lt;Edit&gt;/);
+  assert.match(tile,/&lt;Channel&gt;/);
+  assert.match(tile,/src="\/x\?a=1&amp;b=2"/);
+  assert.match(tile,/0:20/);
+  assert.doesNotMatch(tile,/<Edit>|<Channel>|data-archive|undefined|NaN/);
+  assert.doesNotMatch(run("card(find('fail'))"),/<img|undefined|NaN/);
+  assert.match(run("card(find('old'))"),/data-archive="old"/);
+  const nav=field('sections'), tiles=field('tiles'), total=field('total');
+  const search=field('reelSearch'), filter=field('reelFilter','all'), order=field('reelOrder','recent');
+  Object.assign(nav,{scrollWidth:800,clientWidth:330,offsetLeft:0});
+  nodes['#sections [aria-current]']={offsetLeft:450};
+  const [grid,list]=groups['.layoutSwitch button']=['grid','list'].map(k=>record({dataset:{do:'layout/'+k}}));
+  run('draw()');
+  assert.match(nav.innerHTML,/data-go="library"[^>]*aria-current="page"/);
+  assert.ok(nav.scrollLeft>0,'Keep the active section in view when navigation overflows.');
+  assert.match(nodes['#main'].innerHTML,/data-do="layout\/grid"[^>]*aria-pressed="true"/);
+  assert.match(tiles.innerHTML,/class="tiles grid"/);
+  assert.equal(Number(total.textContent),6);
+  await click(list);
+  assert.equal(grid['aria-pressed'],'false');
+  assert.equal(list['aria-pressed'],'true');
+  assert.match(tiles.innerHTML,/class="tiles list"/);
+  order.value='oldest';
+  await doc.fire('change',{target:order});
+  assert.match(tiles.innerHTML,/data-archive="old"/);
+  assert.ok(tiles.innerHTML.indexOf('data-archive="old"')<tiles.innerHTML.indexOf('data-go="reel/cut"'));
+  filter.value='review';
+  await doc.fire('change',{target:filter});
+  assert.equal(Number(total.textContent),1);
+  assert.match(tiles.innerHTML,/data-go="reel\/cut"/);
+  search.value='missing "<tag>';
+  await doc.fire('input',{target:search});
+  assert.equal(Number(total.textContent),0);
+  assert.match(tiles.innerHTML,/data-do="clearSearch"/);
+  run("library('library')");
+  assert.match(nodes['#main'].innerHTML,/missing &quot;&lt;tag&gt;/);
+  assert.doesNotMatch(nodes['#main'].innerHTML,/<tag>/);
+  await click(record({dataset:{do:'clearSearch'}}));
+  assert.equal(search.value,'');
+  assert.equal(search.focused,true);
+  assert.equal(filter.value,'all');
+  assert.equal(Number(total.textContent),6);
+  assert.match(tiles.innerHTML,/class="tiles list"/);
+  await click(record({dataset:{go:'published'}}));
+  assert.equal(ctx.location.hash.replace(/^#/,''),'published');
+  ctx.location.hash='#published'; // Browser location.hash normalizes this assignment.
+  delete nodes['#reelFilter'];
+  await win.fire('hashchange');
+  assert.match(nav.innerHTML,/data-go="published"[^>]*aria-current="page"/);
+  assert.doesNotMatch(nodes['#main'].innerHTML,/id="reelFilter"/);
+  assert.equal(Number(total.textContent),1);
+  await click(record({dataset:{archive:'old'}}));
+  assert.equal(modal.open,true);
+  assert.match(modal.innerHTML,/&lt;Past&gt;/);
+  assert.match(modal.innerHTML,/<video[^>]*playsinline/);
+  await click(record({dataset:{do:'close'}}));
+  assert.equal(modal.open,false);
+  run('data.archive=[];list()');
+  assert.equal(Number(total.textContent),0);
+  assert.doesNotMatch(tiles.innerHTML,/data-do="clearSearch"/);
+  assert.match(tiles.innerHTML,/data-go="library"/);
+  assert.equal(submitted.length,initial,'Browsing and filtering must not trigger any API actions.');
+}
+const submit=(id,live,fields={})=>doc.fire('submit',{target:{id,dataset:{live:String(live),target:modal.innerHTML.match(/data-target="([^"]*)"/)?.[1]},fields},preventDefault(){}});
 (async()=>{
   run("data={instagram:{configured:false}};current={p:{kind:'local',duration:80},r:{state:'review',digest:'reviewed',rev:2,plan:{title:'Sample',caption:'<text>',segments:[]}}};update=async(op,args)=>submitted.push({op,args});notify=()=>{};error=e=>{throw e;};");
   run("confirmDialog(false)");
@@ -79,7 +323,7 @@ const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:Stri
   const widthField={parentElement:{},valueAsNumber:35};
   const row={querySelector:key=>key==='[data-split]'?widthField:null};
   for(const value of ['stack','portrait','stack_reverse']){
-    handlers.input({target:{name:'crop',value,closest:key=>key==='.clip'?row:null}});
+    await doc.fire('input',{target:{name:'crop',value,closest:key=>key==='.clip'?row:null}});
     assert.equal(widthField.disabled,value==='portrait');
     assert.equal(widthField.parentElement.hidden,value==='portrait');
     assert.equal(widthField.valueAsNumber,35);
@@ -113,14 +357,13 @@ const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:Stri
   assert.equal(checks.match(/data-do="moment\//g).length,5);
   assert.doesNotMatch(checks,/NaN|undefined|approve|publish/);
   // The moment action changes only the mock player's media time.
-  const player={currentTime:0};
-  const query=doc.querySelector;
-  doc.querySelector=s=>s==='.watch video'?player:query(s);
+  const player=nodes['.watch video']={currentTime:0,scrollIntoView(){this.scrolled=true;}};
   run('current.r.checks={keyframes:[{time:0.2},{time:3.75}]}');
   await run("act('moment/1')");
   assert.equal(player.currentTime,3.75);
+  assert.equal(player.scrolled,true,'On a small screen the chosen frame should come into view.');
   assert.equal(submitted.length,2);
-  doc.querySelector=query;
+  delete nodes['.watch video'];
   const cue=(text)=>run("cues("+JSON.stringify(text.split(' ').map((text,i)=>({text,start:i*.2,end:(i+1)*.2})))+",[{start:0,end:10}]).some(c=>c.issues.size)");
   assert.equal(cue("decides what to show and what to show."),true);
   assert.equal(cue("decides what to show and what NOT to show."),false);
@@ -150,7 +393,7 @@ const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:Stri
   run("styleLibrary()");
   assert.match(run('main.innerHTML'),/Needs input/);
   run("api=async(path,body)=>{submitted.push({path,body});return data.styles;}");
-  await handlers.submit({preventDefault(){},target:{id:'saveStyle',dataset:{feedback:'true'},
+  await doc.fire('submit',{preventDefault(){},target:{id:'saveStyle',dataset:{feedback:'true'},
     querySelector(){return {textContent:'Save feedback'};},
     fields:{kind:'meme',match:'on',remember:'on',caption_words:'3',note:'Wait for the smile.'}}});
   assert.deepEqual(JSON.parse(JSON.stringify(submitted.at(-1))),{path:'style',body:{
@@ -162,7 +405,7 @@ const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:Stri
   assert.equal(run("metricRate(null,100)"),null);
   assert.equal(run("median([null,30,0,20,10])"),15);
   assert.equal(run("median([null,undefined])"),null);
-  const results=run(`resultList([
+  const results=run(`resultList(resultRows=[
     {id:'m',title:'<clip>',topic:'relatable',layout:'reaction',metrics:{views:100,retention:0,shares:1,saves:null}},
     {id:'n',title:'Next',topic:'unclassified',layout:'unclassified',metrics:null}])`);
   assert.match(results,/&lt;clip&gt;/);
@@ -171,13 +414,18 @@ const submit=(id,live,fields={})=>handlers.submit({target:{id,dataset:{live:Stri
   assert.match(results,/No 24h reading/);
   assert.match(results,/1 \/ 2/);
   assert.doesNotMatch(results,/NaN|Infinity|undefined/);
-  run("api=async(path,body)=>{submitted.push({path,body});return {rows:[]};};filterResults=()=>{};");
+  await changeChecks();
+  await libraryChecks();
+  run("api=async(path,body)=>{submitted.push({path,body});return {rows:[]};};");
   const report={target:{id:'recordResult',dataset:{id:'m'},fields:{views:'0',retention:'',shares:'0',saves:'',topic:'relatable',layout:'reaction'}},preventDefault(){}};
-  await assert.rejects(handlers.submit(report),/Confirm the first 24 hours/);
+  await assert.rejects(doc.fire('submit',report),/Confirm the first 24 hours/);
   report.target.fields.confirmed='on';
-  await handlers.submit(report);
+  await doc.fire('submit',report);
   assert.deepEqual(JSON.parse(JSON.stringify(submitted.at(-1))),{path:'outcomes',body:{
     op:'save',id:'m',age_hours:24,topic:'relatable',layout:'reaction',views:0,retention:null,shares:0,saves:null
   }});
+  await editorChecks();
+  await creatorChecks();
+  await recoveryChecks();
   console.log('Offline Studio UI checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
